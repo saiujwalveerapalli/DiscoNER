@@ -86,11 +86,36 @@ aside{display:flex;flex-direction:column;gap:1rem}
 
 #pop{position:fixed;z-index:20;background:var(--panel);border:1px solid var(--rule);border-radius:8px;padding:.7rem;min-width:230px;max-width:330px;box-shadow:0 8px 24px rgba(15,20,32,.18);display:none}
 #pop .pv{font-family:var(--read);font-size:.95rem;margin-bottom:.55rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#pop .addto{width:100%;margin-bottom:.6rem;border:1px solid var(--c);background:var(--c);color:#fff;border-radius:6px;padding:.4rem .6rem;text-align:left}
+#pop .addto{width:100%;border:1px dashed var(--c);background:transparent;color:var(--ink);border-radius:6px;padding:.4rem .6rem;text-align:left}
+#pop .addto:hover{background:var(--c);color:#fff}
 #pop .cancel{margin-top:.55rem;border:none;background:none;color:var(--muted);padding:0;font-size:.85rem}
 
+.metrics{width:100%;border-collapse:collapse;font-size:.88rem;margin:.3rem 0 .6rem}
+.metrics th,.metrics td{text-align:right;padding:.25rem .3rem;border-bottom:1px solid var(--rule)}
+.metrics th:first-child,.metrics td:first-child{text-align:left}
+.metrics th{font-weight:600;color:var(--muted);font-size:.8rem}
+.diff{list-style:none;margin:0;padding:0;max-height:160px;overflow:auto;font-size:.88rem}
+.diff li{display:flex;gap:.5rem;padding:.2rem 0;align-items:baseline}
+.diff .t{font-family:var(--read)}
+.diff .k{font-size:.75rem;color:var(--muted);flex:none}
 #toast{position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);background:var(--ink);color:var(--panel);padding:.5rem .9rem;border-radius:6px;font-size:.88rem;opacity:0;transition:opacity .2s;pointer-events:none;z-index:30}
 #toast.show{opacity:1}
+#batch{position:fixed;inset:0;background:rgba(20,24,32,.45);z-index:40;display:flex;align-items:flex-start;justify-content:center;padding:4vh 1rem;overflow:auto}
+#batch[hidden],#driveHelp[hidden]{display:none}
+#driveHelp{position:fixed;inset:0;background:rgba(20,24,32,.45);z-index:41;display:flex;align-items:flex-start;justify-content:center;padding:10vh 1rem}
+.batch-box{background:var(--panel);color:var(--ink);border:1px solid var(--rule);border-radius:10px;max-width:860px;width:100%;padding:1.3rem 1.5rem 1.5rem;box-shadow:0 12px 40px rgba(0,0,0,.25)}
+.batch-box h2{margin:0 0 .4rem;font-size:1.15rem}
+.batch-box code{font-size:.85em}
+.batch-pick{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin:.9rem 0}
+.batch-pick .btn{margin:.25rem .3rem .25rem 0;display:inline-block;cursor:pointer}
+.batch-actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin-bottom:.8rem}
+.batch-box table.metrics{width:100%}
+.batch-box .scroll{max-height:260px;overflow:auto;border:1px solid var(--rule);border-radius:6px;margin-top:.3rem}
+.batch-box .scroll table{width:100%;border-collapse:collapse;font-size:.85rem}
+.batch-box .scroll th,.batch-box .scroll td{padding:.25rem .5rem;border-bottom:1px solid var(--rule);text-align:right}
+.batch-box .scroll th:first-child,.batch-box .scroll td:first-child{text-align:left}
+.batch-box .scroll th{position:sticky;top:0;background:var(--panel)}
+@media (max-width:640px){.batch-pick{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){#toast{transition:none}}
 </style>
 </head>
@@ -98,12 +123,16 @@ aside{display:flex;flex-direction:column;gap:1rem}
 <header>
   <h1>DiscoNER<span>discontinuous entity annotator</span></h1>
   <div class="tools">
-    <label class="btn primary" tabindex="0" title="Open a .txt, a .json, or a CADEC .txt + .ann pair (select both)">Open file<input id="file" type="file" accept=".txt,.json,.ann" multiple hidden></label>
+    <label class="btn primary" tabindex="0" title="Open a .txt, .html, .md or .json file, or a CADEC .txt + .ann pair (select both)">Open file<input id="file" type="file" accept=".txt,.text,.html,.htm,.md,.markdown,.json,.ann" multiple hidden></label>
+    <button class="btn" id="driveBtn" title="Open files from Google Drive (text, HTML, JSON, .ann, or a Google Doc)">Google Drive</button>
     <button class="btn" id="example">Load example</button>
     <button class="btn" id="undo" title="Undo (Ctrl+Z)">Undo</button>
     <button class="btn" id="redo" title="Redo (Ctrl+Y)">Redo</button>
     <button class="btn" id="download">Download JSON</button>
     <button class="btn" id="downloadAnn" title="Download in BRAT .ann format (same format as CADEC)">Download .ann</button>
+    <button class="btn" id="downloadHtml" title="Download an annotated web page (colors, labels and arcs) that opens in any browser and can be reopened here">Download HTML</button>
+    <label class="btn" tabindex="0" id="goldBtn" title="Score the current annotations against a gold-standard .ann or .json file">Compare with gold<input id="goldFile" type="file" accept=".ann,.json" hidden></label>
+    <button class="btn" id="batchBtn" title="Score a whole folder of predicted annotations (e.g. from an NER model) against a folder of gold annotations">Batch evaluate</button>
   </div>
   <span class="file-name" id="fname"></span>
 </header>
@@ -114,6 +143,7 @@ aside{display:flex;flex-direction:column;gap:1rem}
     <svg id="arcs" aria-hidden="true"></svg>
   </section>
   <aside>
+    <div class="panel" id="evalPanel" hidden></div>
     <div class="panel" id="selPanel"></div>
     <div class="panel">
       <h2>Entity types</h2>
@@ -132,6 +162,39 @@ aside{display:flex;flex-direction:column;gap:1rem}
 </main>
 
 <div id="pop" role="dialog" aria-label="Annotate selection"></div>
+<div id="batch" role="dialog" aria-modal="true" aria-labelledby="batchTitle" hidden>
+  <div class="batch-box">
+    <h2 id="batchTitle">Batch evaluation</h2>
+    <p class="hint">Score many documents at once, for example the output of an NER model on a whole corpus. Choose a folder (or files) of <strong>predicted</strong> annotations and a folder of <strong>gold</strong> annotations. Files are matched by name; <code>.ann</code> (BRAT/CADEC) and DiscoNER <code>.json</code> both work. Use <em>Google Drive</em> to pick files straight from Drive, or choose a Drive folder synced to your computer. Everything runs in your browser; no file is uploaded.</p>
+    <div class="batch-pick">
+      <div><div class="label">1. Predictions</div>
+        <label class="btn" tabindex="0">Choose folder<input id="predDir" type="file" webkitdirectory multiple hidden></label>
+        <label class="btn" tabindex="0">or files<input id="predFiles" type="file" accept=".ann,.json" multiple hidden></label>
+        <button class="btn" data-drive="pred">Google Drive</button>
+        <div class="hint" id="predInfo">Nothing chosen</div></div>
+      <div><div class="label">2. Gold standard</div>
+        <label class="btn" tabindex="0">Choose folder<input id="goldDir" type="file" webkitdirectory multiple hidden></label>
+        <label class="btn" tabindex="0">or files<input id="goldFiles" type="file" accept=".ann,.json" multiple hidden></label>
+        <button class="btn" data-drive="gold">Google Drive</button>
+        <div class="hint" id="goldInfo">Nothing chosen</div></div>
+    </div>
+    <div class="batch-actions">
+      <button class="btn primary" id="batchRun" disabled>Run evaluation</button>
+      <button class="btn" id="batchCsv" disabled>Download per-file CSV</button>
+      <button class="btn" id="batchClose">Close</button>
+      <span class="hint" id="batchProgress"></span>
+    </div>
+    <div id="batchOut"></div>
+  </div>
+</div>
+<div id="driveHelp" role="dialog" aria-modal="true" aria-labelledby="driveTitle" hidden>
+  <div class="batch-box" style="max-width:620px">
+    <h2 id="driveTitle">Open files from Google Drive</h2>
+    <p class="hint"><strong>Option 1 (works now):</strong> install <em>Google Drive for desktop</em>. Your Drive then appears as a folder on your computer, and <em>Open file</em> and <em>Batch evaluate</em> can pick files and whole folders from it.</p>
+    <p class="hint"><strong>Option 2 (direct picker):</strong> this copy of DiscoNER has no Google API keys yet. The site owner adds a Google Cloud OAuth client ID, API key and project number in the <code>GDRIVE</code> settings at the top of the script; this button then opens Google's file picker.</p>
+    <div class="batch-actions" style="margin-top:1rem"><button class="btn" id="driveHelpClose">Close</button></div>
+  </div>
+</div>
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script>
@@ -143,7 +206,7 @@ const PALETTE = ['#d64545','#2f6fde','#8a4fd8','#d9900b','#12937f','#c2418f','#5
 
 let state = {text:'', types:[], entities:[], nextId:1, fileName:''};
 let selectedId = null, hoverId = null, pending = null;
-let undoStack = [], redoStack = [], segEls = [];
+let undoStack = [], redoStack = [], segEls = [], loadedAt = Date.now();
 const $ = s => document.querySelector(s);
 const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 const escAttr = s => esc(s).replace(/"/g,'&quot;');
@@ -177,7 +240,7 @@ function createEntity(type, span){
   commit();
   const id = 'T' + state.nextId++;
   state.entities.push({id, type, spans:[span]});
-  selectedId = id; render(); toast(`Created ${id} (${type})`);
+  selectedId = null; render(); toast(`Created ${id} (${type}). To add another piece, click it first.`);
 }
 function addFragment(id, span){
   const e = getEnt(id); if (!e) return;
@@ -216,6 +279,7 @@ function loadDoc(text, entities, types, fileName){
   const nums = entities.map(e => parseInt(String(e.id).replace(/\D/g,''),10)).filter(n => !isNaN(n));
   state.nextId = (nums.length ? Math.max(...nums) : 0) + 1;
   selectedId = null; hoverId = null; undoStack = []; redoStack = [];
+  loadedAt = Date.now(); $('#evalPanel').hidden = true;
   render();
 }
 
@@ -306,7 +370,39 @@ function saveFile(content, name, mime){
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   toast('Downloaded ' + name);
 }
-const baseName = () => (state.fileName || 'document').replace(/\.(txt|json|ann)$/i,'');
+const baseName = () => (state.fileName || 'document').replace(/\.(txt|text|json|ann|html?|md|markdown)$/i,'');
+
+/* Read the visible text of an HTML page. DOMParser builds an inert document:
+   scripts are never executed and nothing is fetched. */
+const BLOCK = new Set(['ADDRESS','ARTICLE','ASIDE','BLOCKQUOTE','BR','DD','DIV','DL','DT','FIELDSET','FIGCAPTION','FIGURE','FOOTER','FORM','H1','H2','H3','H4','H5','H6','HEADER','HR','LI','MAIN','NAV','OL','P','PRE','SECTION','TABLE','TR','UL']);
+function htmlToText(html){
+  const d = new DOMParser().parseFromString(html, 'text/html');
+  d.querySelectorAll('script,style,noscript,template,iframe,object,svg,head').forEach(n => n.remove());
+  let out = '';
+  (function walk(n){
+    if (n.nodeType === 3){ out += n.nodeValue.replace(/\s+/g, ' '); return; }
+    if (n.nodeType !== 1) return;
+    const blk = BLOCK.has(n.tagName);
+    if (blk) out += '\n';
+    if (n.tagName === 'TD' || n.tagName === 'TH') out += ' ';
+    n.childNodes.forEach(walk);
+    if (blk) out += '\n';
+  })(d.body || d.documentElement);
+  return out.split('\n').map(l => l.replace(/[ \t]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+/* Markdown: keep the words, drop the markup characters that are not text. */
+function markdownToText(md){
+  return md.replace(/\r\n?/g, '\n')
+    .replace(/^```.*$/gm, '')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, '')
+    .replace(/^[ \t]{0,3}>[ \t]?/gm, '')
+    .replace(/(\*\*|__)(.+?)\1/g, '$2')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\n{3,}/g, '\n\n').trim();
+}
+const isExt = (f, ...ex) => ex.some(x => f.name.toLowerCase().endsWith(x));
 function download(){
   if (!state.text) return toast('Open a document first');
   saveFile(JSON.stringify(exportJSON(), null, 2), baseName() + '_annotated.json', 'application/json');
@@ -316,11 +412,12 @@ function downloadAnn(){
   saveFile(exportBrat(), baseName() + '.ann', 'text/plain');
 }
 
-$('#file').addEventListener('change', async ev => {
-  const files = [...ev.target.files]; ev.target.value = '';
+$('#file').addEventListener('change', ev => { const files = [...ev.target.files]; ev.target.value = ''; openFiles(files); });
+async function openFiles(files){
   if (!files.length) return;
   const byExt = ext => files.find(f => f.name.toLowerCase().endsWith(ext));
-  const json = byExt('.json'), txt = byExt('.txt'), ann = byExt('.ann');
+  const json = byExt('.json'), txt = byExt('.txt') || byExt('.text'), ann = byExt('.ann');
+  const page = files.find(f => isExt(f, '.html', '.htm')), md = files.find(f => isExt(f, '.md', '.markdown'));
   try {
     if (json){
       const d = parseJSONDoc(JSON.parse(await json.text()));
@@ -342,9 +439,24 @@ $('#file').addEventListener('change', async ev => {
     } else if (txt){
       loadDoc(await txt.text(), [], DEFAULT_TYPES.map(t => ({...t})), txt.name);
       toast('Loaded ' + txt.name);
-    } else toast('Choose a .txt, .json, or .txt + .ann pair');
+    } else if (page){
+      const src = await page.text();
+      const saved = new DOMParser().parseFromString(src, 'text/html').getElementById('disconer-data');
+      if (saved){
+        const d = parseJSONDoc(JSON.parse(saved.textContent));
+        loadDoc(d.text, d.entities, d.types, page.name);
+        return toast(`Reopened ${page.name} with ${d.entities.length} entities`);
+      }
+      const text = htmlToText(src);
+      if (!text) return toast('No readable text found in ' + page.name);
+      loadDoc(text, [], DEFAULT_TYPES.map(t => ({...t})), page.name);
+      toast(`Loaded the text of ${page.name} (${text.length.toLocaleString()} characters)`);
+    } else if (md){
+      loadDoc(markdownToText(await md.text()), [], DEFAULT_TYPES.map(t => ({...t})), md.name);
+      toast('Loaded ' + md.name);
+    } else toast('Choose a .txt, .html, .md or .json file, or a .txt + .ann pair');
   } catch (err){ toast(err instanceof SyntaxError ? 'That file is not valid JSON' : err.message); }
-});
+}
 
 function loadExample(){
   const text = "I took Lipitor for about three months for high cholesterol. Within weeks I had severe pain in my legs and arms, and my left knee was stiff and swollen most mornings. I also had trouble sleeping and felt tired all day. My doctor lowered the dose and the muscle cramps finally stopped.";
@@ -365,6 +477,282 @@ function loadExample(){
   toast('Example loaded');
 }
 
+/* ---------- evaluation against a gold standard ---------- */
+const spanKey = e => normSpans(e.spans).map(([s,t]) => s + '-' + t).join(',');
+const strictKey = e => e.type + '|' + spanKey(e);
+function matchCount(pred, gold, keyFn){
+  const bag = new Map();
+  gold.forEach(g => { const k = keyFn(g); bag.set(k, (bag.get(k) || 0) + 1); });
+  let tp = 0;
+  pred.forEach(p => { const k = keyFn(p), n = bag.get(k) || 0; if (n > 0){ tp++; bag.set(k, n - 1); } });
+  return tp;
+}
+function prf(tp, nPred, nGold){
+  const p = nPred ? tp / nPred : 0, r = nGold ? tp / nGold : 0;
+  return {p, r, f: p + r ? 2*p*r/(p + r) : 0, tp, nPred, nGold};
+}
+function evaluate(pred, gold){
+  const gDisc = gold.filter(g => normSpans(g.spans).length > 1);
+  const pDisc = pred.filter(p => normSpans(p.spans).length > 1);
+  const predKeys = new Set(pred.map(strictKey)), goldKeys = new Set(gold.map(strictKey));
+  return {
+    strict: prf(matchCount(pred, gold, strictKey), pred.length, gold.length),
+    untyped: prf(matchCount(pred, gold, spanKey), pred.length, gold.length),
+    disc: prf(matchCount(pDisc, gDisc, strictKey), pDisc.length, gDisc.length),
+    missed: gold.filter(g => !predKeys.has(strictKey(g))),
+    extra: pred.filter(p => !goldKeys.has(strictKey(p))),
+    seconds: Math.round((Date.now() - loadedAt) / 1000)
+  };
+}
+function showEval(res, goldName){
+  const pct = x => (x * 100).toFixed(1) + '%';
+  const row = (name, m) => `<tr><td>${name}</td><td>${m.nPred ? pct(m.p) : 'n/a'}</td><td>${m.nGold ? pct(m.r) : 'n/a'}</td><td>${m.nPred || m.nGold ? pct(m.f) : 'n/a'}</td><td>${m.tp}/${m.nGold}</td></tr>`;
+  const item = e => `<li><span class="k">${esc(e.type)}</span><span class="t">${esc(entText(e))}</span></li>`;
+  const mins = Math.floor(res.seconds / 60), secs = res.seconds % 60;
+  const p = $('#evalPanel');
+  p.innerHTML = `<h2>Compared with gold <small>${esc(goldName)}</small></h2>
+    <table class="metrics"><tr><th></th><th>Precision</th><th>Recall</th><th>F1</th><th>Matched</th></tr>
+      ${row('Strict', res.strict)}${row('Ignoring type', res.untyped)}${row('Discontinuous', res.disc)}</table>
+    <p class="hint">Strict means the type and every fragment match exactly. Time on this document: <strong>${mins}m ${secs}s</strong>.</p>
+    <div class="label">Missed gold entities (${res.missed.length})</div>
+    <ul class="diff">${res.missed.map(item).join('') || '<li class="hint">None</li>'}</ul>
+    <div class="label">Extra entities not in gold (${res.extra.length})</div>
+    <ul class="diff">${res.extra.map(item).join('') || '<li class="hint">None</li>'}</ul>
+    <button class="btn" id="evalCopy" style="margin-top:.7rem">Copy results</button>
+    <button class="btn" id="evalClose" style="margin-top:.7rem;margin-left:.3rem">Close</button>`;
+  p.hidden = false;
+  p.scrollIntoView({block:'nearest', behavior:'smooth'});
+  $('#evalClose').onclick = () => { p.hidden = true; };
+  $('#evalCopy').onclick = () => {
+    const head = 'file\tgold\tseconds\tstrict_p\tstrict_r\tstrict_f1\tuntyped_p\tuntyped_r\tuntyped_f1\tdisc_p\tdisc_r\tdisc_f1';
+    const line = [state.fileName, goldName, res.seconds, ...['strict','untyped','disc'].flatMap(k => [res[k].p, res[k].r, res[k].f].map(x => x.toFixed(4)))].join('\t');
+    navigator.clipboard.writeText(head + '\n' + line).then(() => toast('Results copied, paste them into a spreadsheet'), () => toast('Could not copy'));
+  };
+  toast(`Strict F1 ${pct(res.strict.f)}`);
+}
+
+/* ---------- annotated HTML export ---------- */
+function exportHTML(){
+  const title = baseName();
+  const counts = state.types.map(t => [t, state.entities.filter(e => e.type === t.name).length]).filter(([,n]) => n);
+  const nDisc = state.entities.filter(e => e.spans.length > 1).length;
+  const rows = [...state.entities].sort((a,b) => sortSpans(a.spans)[0][0] - sortSpans(b.spans)[0][0])
+    .map(e => `<tr><td>${esc(e.id)}</td><td><span class="chip" style="--c:${typeColor(e.type)}">${esc(e.type)}</span></td><td>${esc(entText(e))}</td><td>${sortSpans(e.spans).map(([a,b]) => a + '–' + b).join(', ')}</td></tr>`).join('');
+  const data = JSON.stringify(exportJSON()).replace(/</g, '\\u003c');
+  const arcs = JSON.stringify(state.entities.filter(e => e.spans.length > 1).map(e => ({c:typeColor(e.type), s:sortSpans(e.spans)})));
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="generator" content="DiscoNER"><title>${esc(title)} (annotated)</title>
+<style>
+body{margin:0;background:#eef1f5;color:#1c2230;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+.wrap{max-width:980px;margin:0 auto;padding:1.5rem}
+h1{font-family:Georgia,serif;font-weight:600;font-size:1.4rem;margin:0 0 .3rem}
+.meta{color:#596377;font-size:.9rem;margin-bottom:1rem}
+.card{background:#fff;border:1px solid #d7dce5;border-radius:8px;padding:1.6rem 2rem;margin-bottom:1rem}
+#docwrap{position:relative}
+#doc{font-family:Georgia,"Times New Roman",serif;font-size:1.15rem;line-height:2.95;white-space:pre-wrap;position:relative;z-index:1}
+#arcs{position:absolute;left:0;top:0;pointer-events:none;z-index:2;overflow:visible}
+.seg.ann{border-radius:2px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.chip{display:inline-block;font-size:.68rem;font-weight:600;line-height:1;padding:.2rem .35rem;margin:0 .15rem;border-radius:4px;background:var(--c);color:#fff;vertical-align:.35em;font-family:system-ui,sans-serif}
+.chip sub{font-weight:400;opacity:.85;margin-left:.15rem;vertical-align:baseline;font-size:.9em}
+.legend span{margin-right:.8rem;font-size:.9rem}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{text-align:left;padding:.35rem .5rem;border-bottom:1px solid #d7dce5;vertical-align:top}
+td:nth-child(3){font-family:Georgia,serif}
+.foot{color:#596377;font-size:.8rem}
+@media print{body{background:#fff}.card{border:none;padding:0}}
+</style></head><body><div class="wrap">
+<h1>${esc(title)}</h1>
+<div class="meta">${state.entities.length} entities, ${nDisc} discontinuous. Dashed arcs link the pieces of one entity; overlapping entities get one underline each.</div>
+<div class="card legend">${counts.map(([t,n]) => `<span><span class="chip" style="--c:${t.color}">${esc(t.name)}</span> ${n}</span>`).join('') || 'No entities'}</div>
+<div class="card" id="docwrap"><div id="doc">${docHTML(null)}</div><svg id="arcs" aria-hidden="true"></svg></div>
+<div class="card"><table><tr><th>ID</th><th>Type</th><th>Text</th><th>Character spans</th></tr>${rows}</table></div>
+<p class="foot">Made with DiscoNER. Open this file in DiscoNER to keep editing the annotations.</p>
+</div>
+<script type="application/json" id="disconer-data">${data}<\/script>
+<script>
+(function(){
+  var arcs = ${arcs};
+  function segs(a,b){ return [].slice.call(document.querySelectorAll('#doc .seg')).filter(function(x){ return +x.dataset.s >= a && +x.dataset.e <= b; }); }
+  function draw(){
+    var wrap = document.getElementById('docwrap'), svg = document.getElementById('arcs'), W = wrap.getBoundingClientRect(), out = '';
+    svg.setAttribute('width', wrap.scrollWidth); svg.setAttribute('height', wrap.scrollHeight);
+    arcs.forEach(function(e){
+      for (var i = 0; i < e.s.length - 1; i++){
+        var g1 = segs(e.s[i][0], e.s[i][1]), g2 = segs(e.s[i+1][0], e.s[i+1][1]);
+        if (!g1.length || !g2.length) continue;
+        var r1s = g1[g1.length-1].getClientRects(), r1 = r1s[r1s.length-1], r2 = g2[0].getClientRects()[0];
+        var x1 = r1.right - W.left - 2, y1 = r1.top - W.top + 4, x2 = r2.left - W.left + 2, y2 = r2.top - W.top + 4;
+        var h = Math.min(24, 10 + Math.abs(x2 - x1) * 0.06) + (Math.abs(y1 - y2) > 4 ? 6 : 0), top = Math.min(y1, y2) - h;
+        out += '<path d="M' + x1 + ',' + y1 + ' C' + x1 + ',' + top + ' ' + x2 + ',' + top + ' ' + x2 + ',' + y2 + '" fill="none" stroke="' + e.c + '" stroke-width="1.6" stroke-dasharray="4 3"/>' +
+          '<circle cx="' + x1 + '" cy="' + y1 + '" r="2.4" fill="' + e.c + '"/><circle cx="' + x2 + '" cy="' + y2 + '" r="2.4" fill="' + e.c + '"/>';
+      }
+    });
+    svg.innerHTML = out;
+  }
+  window.addEventListener('resize', draw); window.addEventListener('load', draw); draw();
+})();
+<\/script>
+</body></html>
+`;
+}
+function downloadHtml(){
+  if (!state.text) return toast('Open a document first');
+  saveFile(exportHTML(), baseName() + '_annotated.html', 'text/html');
+}
+
+/* ---------- Google Drive (Google Picker + Drive API, runs only when keys are configured) ---------- */
+const GDRIVE = {
+  clientId: '',   // OAuth client ID, e.g. 1234-abc.apps.googleusercontent.com
+  apiKey: '',     // API key restricted to the Picker API and this site
+  appId: ''       // Google Cloud project number
+};
+const driveReady = () => GDRIVE.clientId && GDRIVE.apiKey && GDRIVE.appId;
+function loadScript(src){
+  return new Promise((ok, fail) => {
+    if (document.querySelector(`script[src="${src}"]`)) return ok();
+    const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = () => fail(new Error('Could not load ' + src));
+    document.head.appendChild(el);
+  });
+}
+let driveToken = null;
+async function driveAuth(){
+  await loadScript('https://accounts.google.com/gsi/client');
+  return new Promise((ok, fail) => {
+    const client = google.accounts.oauth2.initTokenClient({
+      client_id: GDRIVE.clientId, scope: 'https://www.googleapis.com/auth/drive.file',
+      callback: r => r.error ? fail(new Error('Google sign-in failed: ' + r.error)) : ok(driveToken = r.access_token)
+    });
+    client.requestAccessToken({prompt: driveToken ? '' : 'consent'});
+  });
+}
+async function drivePick(){
+  await loadScript('https://apis.google.com/js/api.js');
+  await new Promise(ok => gapi.load('picker', ok));
+  const token = await driveAuth();
+  return new Promise(ok => {
+    const view = new google.picker.DocsView(google.picker.ViewId.DOCS).setIncludeFolders(true).setSelectFolderEnabled(false);
+    new google.picker.PickerBuilder()
+      .addView(view).enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
+      .setOAuthToken(token).setDeveloperKey(GDRIVE.apiKey).setAppId(GDRIVE.appId)
+      .setCallback(d => { if (d.action === google.picker.Action.PICKED) ok(d.docs); else if (d.action === google.picker.Action.CANCEL) ok([]); })
+      .build().setVisible(true);
+  });
+}
+async function driveDownload(doc){
+  const base = 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(doc.id);
+  const gdoc = doc.mimeType === 'application/vnd.google-apps.document';
+  const url = gdoc ? base + '/export?mimeType=text%2Fplain' : base + '?alt=media';
+  const r = await fetch(url, {headers: {Authorization: 'Bearer ' + driveToken}});
+  if (!r.ok) throw new Error(`Could not download ${doc.name} from Google Drive (${r.status})`);
+  const name = gdoc && !/\.txt$/i.test(doc.name) ? doc.name + '.txt' : doc.name;
+  return new File([await r.blob()], name);
+}
+async function openFromDrive(target){
+  if (!driveReady()){ $('#driveHelp').hidden = false; $('#driveHelpClose').focus(); return; }
+  try {
+    const docs = await drivePick();
+    if (!docs.length) return;
+    toast(`Downloading ${docs.length} file${docs.length > 1 ? 's' : ''} from Google Drive…`);
+    const files = [];
+    for (const d of docs) files.push(await driveDownload(d));
+    if (target) setBatch(target, files); else openFiles(files);
+  } catch (err){ toast(err.message || String(err)); }
+}
+$('#driveBtn').onclick = () => openFromDrive(null);
+document.querySelectorAll('[data-drive]').forEach(b => b.onclick = () => openFromDrive(b.dataset.drive));
+$('#driveHelpClose').onclick = () => { $('#driveHelp').hidden = true; };
+$('#driveHelp').addEventListener('click', ev => { if (ev.target.id === 'driveHelp') $('#driveHelp').hidden = true; });
+
+/* ---------- batch evaluation (many documents, e.g. a model's output on a corpus) ---------- */
+const batch = {pred:[], gold:[], rows:null};
+const docName = name => name.split('/').pop().replace(/\.(ann|json)$/i,'').replace(/_annotated$/,'');
+const docKey = name => docName(name).toLowerCase();
+function annFiles(list){ return [...list].filter(f => isExt(f, '.ann', '.json') && !f.name.startsWith('.')); }
+function parseEntitiesOnly(name, content){
+  if (name.toLowerCase().endsWith('.json')) return parseJSONDoc(JSON.parse(content)).entities;
+  const ents = [];
+  for (const line of content.split(/\r?\n/)){
+    const cols = line.split('\t');
+    if (!/^T\d+$/.test(cols[0]) || cols.length < 2) continue;
+    const info = cols[1].trim(), sp = info.indexOf(' ');
+    const spans = info.slice(sp + 1).split(';').map(p => p.trim().split(/\s+/).map(Number));
+    if (sp < 1 || spans.some(x => x.length !== 2 || !(x[0] >= 0 && x[1] > x[0]))) continue;
+    ents.push({id:cols[0], type:info.slice(0, sp), spans:normSpans(spans)});
+  }
+  return ents;
+}
+function setBatch(kind, list){
+  batch[kind] = annFiles(list); batch.rows = null;
+  $('#' + kind + 'Info').textContent = batch[kind].length ? `${batch[kind].length.toLocaleString()} annotation files` : 'No .ann or .json files found';
+  $('#batchRun').disabled = !(batch.pred.length && batch.gold.length);
+  $('#batchCsv').disabled = true; $('#batchOut').innerHTML = ''; $('#batchProgress').textContent = '';
+}
+async function runBatch(){
+  const goldBy = new Map(batch.gold.map(f => [docKey(f.webkitRelativePath || f.name), f]));
+  const pairs = [], unmatched = [];
+  batch.pred.forEach(f => { const g = goldBy.get(docKey(f.webkitRelativePath || f.name)); g ? pairs.push([f, g]) : unmatched.push(f.name); });
+  const missingPred = batch.gold.length - pairs.length;
+  if (!pairs.length) return toast('No prediction file has a gold file with the same name');
+  const tot = {strict:[0,0,0], untyped:[0,0,0], disc:[0,0,0]}, byType = {}, rows = [], errors = [];
+  const t0 = performance.now(); $('#batchRun').disabled = true;
+  for (let i = 0; i < pairs.length; i++){
+    const [pf, gf] = pairs[i];
+    try {
+      const pred = parseEntitiesOnly(pf.name, await pf.text()), gold = parseEntitiesOnly(gf.name, await gf.text());
+      const r = evaluate(pred, gold);
+      for (const k of ['strict','untyped','disc']){ tot[k][0] += r[k].tp; tot[k][1] += r[k].nPred; tot[k][2] += r[k].nGold; }
+      const types = new Set([...pred, ...gold].map(e => e.type));
+      types.forEach(t => {
+        const p = pred.filter(e => e.type === t), g = gold.filter(e => e.type === t);
+        const b = byType[t] = byType[t] || [0,0,0];
+        b[0] += matchCount(p, g, strictKey); b[1] += p.length; b[2] += g.length;
+      });
+      rows.push({doc:docName(pf.name), nPred:pred.length, nGold:gold.length, tp:r.strict.tp, p:r.strict.p, r:r.strict.r, f:r.strict.f, discTp:r.disc.tp, discGold:r.disc.nGold});
+    } catch (err){ errors.push(pf.name + ': ' + (err.message || err)); }
+    if (i % 25 === 0){ $('#batchProgress').textContent = `Scoring ${i + 1} / ${pairs.length}…`; await new Promise(requestAnimationFrame); }
+  }
+  const ms = performance.now() - t0;
+  batch.rows = rows;
+  $('#batchRun').disabled = false; $('#batchCsv').disabled = !rows.length;
+  $('#batchProgress').textContent = `${rows.length.toLocaleString()} documents scored in ${(ms/1000).toFixed(1)} s`;
+  const pct = x => (x * 100).toFixed(1) + '%';
+  const m = ([tp, np, ng]) => prf(tp, np, ng);
+  const row = (name, v) => `<tr><td>${esc(name)}</td><td>${v.nPred ? pct(v.p) : 'n/a'}</td><td>${v.nGold ? pct(v.r) : 'n/a'}</td><td>${v.nPred || v.nGold ? pct(v.f) : 'n/a'}</td><td>${v.tp.toLocaleString()}/${v.nGold.toLocaleString()}</td></tr>`;
+  const worst = [...rows].sort((a,b) => a.f - b.f || b.nGold - a.nGold);
+  $('#batchOut').innerHTML = `
+    <div class="label">Overall (micro-averaged over ${rows.length.toLocaleString()} documents)</div>
+    <table class="metrics"><tr><th></th><th>Precision</th><th>Recall</th><th>F1</th><th>Matched</th></tr>
+      ${row('Strict', m(tot.strict))}${row('Ignoring type', m(tot.untyped))}${row('Discontinuous', m(tot.disc))}</table>
+    <div class="label">Strict score by entity type</div>
+    <table class="metrics"><tr><th></th><th>Precision</th><th>Recall</th><th>F1</th><th>Matched</th></tr>
+      ${Object.keys(byType).sort().map(t => row(t, m(byType[t]))).join('')}</table>
+    <div class="label">Documents, lowest strict F1 first</div>
+    <div class="scroll"><table><tr><th>Document</th><th>Pred</th><th>Gold</th><th>Matched</th><th>Strict F1</th><th>Disc. matched</th></tr>
+      ${worst.slice(0, 300).map(r => `<tr><td>${esc(r.doc)}</td><td>${r.nPred}</td><td>${r.nGold}</td><td>${r.tp}</td><td>${r.nPred || r.nGold ? pct(r.f) : 'n/a'}</td><td>${r.discTp}/${r.discGold}</td></tr>`).join('')}</table></div>
+    ${worst.length > 300 ? `<p class="hint">Showing 300 of ${worst.length.toLocaleString()}; the CSV has all of them.</p>` : ''}
+    ${unmatched.length || missingPred ? `<p class="hint">${unmatched.length} prediction files had no gold file with the same name; ${missingPred} gold files had no prediction (not scored).</p>` : ''}
+    ${errors.length ? `<p class="hint">Could not read ${errors.length} files: ${esc(errors.slice(0,3).join('; '))}</p>` : ''}`;
+  toast(`Strict F1 over ${rows.length} documents: ${pct(m(tot.strict).f)}`);
+}
+function batchCsv(){
+  if (!batch.rows) return;
+  const head = 'document,n_pred,n_gold,strict_matched,strict_p,strict_r,strict_f1,disc_matched,disc_gold';
+  const lines = batch.rows.map(r => [r.doc, r.nPred, r.nGold, r.tp, r.p.toFixed(4), r.r.toFixed(4), r.f.toFixed(4), r.discTp, r.discGold].map(v => /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g,'""') + '"' : v).join(','));
+  saveFile([head, ...lines].join('\n') + '\n', 'batch_evaluation.csv', 'text/csv');
+}
+$('#batchBtn').onclick = () => { $('#batch').hidden = false; $('#batchClose').focus(); };
+$('#batchClose').onclick = () => { $('#batch').hidden = true; $('#batchBtn').focus(); };
+$('#batch').addEventListener('click', ev => { if (ev.target.id === 'batch') $('#batchClose').click(); });
+$('#batch').addEventListener('keydown', ev => {
+  if (ev.key === 'Escape'){ ev.stopPropagation(); $('#batchClose').click(); }
+  if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('label.btn')){ ev.preventDefault(); ev.target.querySelector('input').click(); }
+});
+for (const [id, kind] of [['predDir','pred'],['predFiles','pred'],['goldDir','gold'],['goldFiles','gold']])
+  $('#' + id).addEventListener('change', ev => { setBatch(kind, ev.target.files); ev.target.value = ''; });
+$('#batchRun').onclick = runBatch;
+$('#batchCsv').onclick = batchCsv;
+
 /* ---------- rendering ---------- */
 function render(){ renderDoc(); renderSelected(); renderTypes(); renderEntities(); renderHeader(); }
 
@@ -373,6 +761,7 @@ function renderHeader(){
   $('#redo').disabled = !redoStack.length;
   $('#download').disabled = !state.text;
   $('#downloadAnn').disabled = !state.text;
+  $('#downloadHtml').disabled = !state.text;
   $('#fname').textContent = state.fileName || '';
 }
 
@@ -391,9 +780,15 @@ function lanes(){
 function renderDoc(){
   const doc = $('#doc'), T = state.text, ents = state.entities;
   if (!T){
-    doc.innerHTML = '<div class="empty"><strong>No document open</strong>Open a .txt file to start annotating, or a .json file to continue an earlier session.</div>';
+    doc.innerHTML = '<div class="empty"><strong>No document open</strong>Open a .txt, .html or .md file to start annotating, or a .json file to continue an earlier session.</div>';
     $('#arcs').innerHTML = ''; segEls = []; return;
   }
+  doc.innerHTML = docHTML(selectedId);
+  segEls = [...doc.querySelectorAll('.seg')].map(el => ({el, s:+el.dataset.s, e:+el.dataset.e}));
+  requestAnimationFrame(drawArcs);
+}
+function docHTML(selectedId){
+  const T = state.text, ents = state.entities;
   const lane = lanes();
   const bset = new Set([0, T.length]);
   ents.forEach(e => e.spans.forEach(([s,t]) => { bset.add(s); bset.add(t); }));
@@ -428,9 +823,7 @@ function renderDoc(){
       html += `<span class="chip${e.id === selectedId ? ' on' : ''}" contenteditable="false" data-id="${e.id}" style="--c:${typeColor(e.type)}" title="${escAttr(e.id + ' ' + e.type + ': ' + entText(e))}">${esc(e.type)}<sub>${e.id}</sub></span>`;
     });
   }
-  doc.innerHTML = html;
-  segEls = [...doc.querySelectorAll('.seg')].map(el => ({el, s:+el.dataset.s, e:+el.dataset.e}));
-  requestAnimationFrame(drawArcs);
+  return html;
 }
 
 function segsIn([s,e]){ return segEls.filter(x => x.s >= s && x.e <= e); }
@@ -467,7 +860,7 @@ function renderSelected(){
   if (!e){
     p.innerHTML = `<h2>How to annotate</h2>
       <p class="hint">Drag across words in the document, then pick a type to create an entity.</p>
-      <p class="hint">To make it discontinuous, keep it selected, drag across the next piece of text and choose <em>Add as fragment</em>.</p>
+      <p class="hint">To make it discontinuous, click the entity first, then drag across the next piece of text and choose <em>Add as another piece</em>.</p>
       <p class="hint">Click a highlight to edit or delete it. Click again on overlapping text to cycle through the entities there.</p>`;
     return;
   }
@@ -479,7 +872,7 @@ function renderSelected(){
     <div class="type-btns">${state.types.map(t => `<button class="tbtn${t.name === e.type ? ' on' : ''}" style="--c:${t.color}" data-type="${escAttr(t.name)}" aria-pressed="${t.name === e.type}">${esc(t.name)}</button>`).join('')}</div>
     <div class="label">Fragments (${spans.length})</div>
     <div>${spans.map(([s,t],i) => `<div class="frag"><span class="ft">${esc(state.text.slice(s,t))}</span><span class="rng">${s}–${t}</span><button class="x" data-frag="${i}" title="Remove this fragment" aria-label="Remove fragment">✕</button></div>`).join('')}</div>
-    <p class="hint">To add a fragment, drag across more text and choose <em>Add as fragment of ${e.id}</em>.</p>
+    <p class="hint">To add another piece, drag across more text and choose <em>Add as another piece of ${e.id}</em>.</p>
     <button class="danger" id="delEnt">Delete ${e.id}</button>
     <button class="btn" id="deselect" style="margin-left:.4rem">Done</button>`;
   p.querySelectorAll('.tbtn').forEach(b => b.onclick = () => changeType(e.id, b.dataset.type));
@@ -552,11 +945,12 @@ function snap(s, e){
 function showPop(rect){
   const pop = $('#pop'), [s,e] = pending, sel = getEnt(selectedId);
   const inside = sel && sel.spans.some(([a,b]) => a <= s && e <= b);
-  pop.innerHTML = `<div class="pv">“${esc(state.text.slice(s,e))}”</div>` +
-    (sel && !inside ? `<button class="addto" id="addTo" style="--c:${typeColor(sel.type)}">Add as fragment of ${sel.id} (${esc(sel.type)})</button>` : '') +
-    `<div class="label" style="margin-top:0">New entity</div>
-     <div class="type-btns">${state.types.map(t => `<button class="tbtn" style="--c:${t.color}" data-type="${escAttr(t.name)}">${esc(t.name)}</button>`).join('')}</div>
-     <button class="cancel" id="popCancel">Cancel</button>`;
+  pop.innerHTML = `<div class="pv">“${esc(state.text.slice(s,e))}”</div>
+     <div class="label" style="margin-top:0">New entity</div>
+     <div class="type-btns">${state.types.map(t => `<button class="tbtn" style="--c:${t.color}" data-type="${escAttr(t.name)}">${esc(t.name)}</button>`).join('')}</div>` +
+    (sel && !inside ? `<div class="label">or continue ${sel.id} (${esc(entText(sel))})</div>
+     <button class="addto" id="addTo" style="--c:${typeColor(sel.type)}">Add as another piece of ${sel.id} (${esc(sel.type)})</button>` : '') +
+    `<button class="cancel" id="popCancel">Cancel</button>`;
   pop.style.display = 'block';
   const pw = pop.offsetWidth, ph = pop.offsetHeight;
   let left = Math.min(Math.max(8, rect.left), window.innerWidth - pw - 8);
@@ -611,9 +1005,27 @@ $('#undo').onclick = undo;
 $('#redo').onclick = redo;
 $('#download').onclick = download;
 $('#downloadAnn').onclick = downloadAnn;
+$('#downloadHtml').onclick = downloadHtml;
+$('#goldFile').addEventListener('change', async ev => {
+  const f = ev.target.files[0]; ev.target.value = '';
+  if (!f) return;
+  if (!state.text) return toast('Open a document first, then compare it with its gold file');
+  try {
+    let gold;
+    if (/\.json$/i.test(f.name)){
+      const d = parseJSONDoc(JSON.parse(await f.text()));
+      if (d.text !== state.text) return toast('The gold JSON is for a different document text');
+      gold = d.entities;
+    } else gold = parseBrat(state.text, await f.text()).entities;
+    showEval(evaluate(state.entities, gold), f.name);
+  } catch (err){ toast(err instanceof SyntaxError ? 'That file is not valid JSON' : err.message); }
+});
+$('#goldBtn').addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); $('#goldFile').click(); } });
 $('#addType').onclick = () => { addType($('#newType').value, $('#newColor').value); $('#newType').value = ''; $('#newColor').value = PALETTE[state.types.length % PALETTE.length]; };
 document.querySelector('label.btn').addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); $('#file').click(); } });
 document.addEventListener('keydown', ev => {
+  if (!$('#driveHelp').hidden){ if (ev.key === 'Escape') $('#driveHelp').hidden = true; return; }
+  if (!$('#batch').hidden){ if (ev.key === 'Escape') $('#batchClose').click(); return; }
   if (ev.target.tagName === 'INPUT') return;
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z' && !ev.shiftKey){ ev.preventDefault(); undo(); }
   else if ((ev.ctrlKey || ev.metaKey) && (ev.key.toLowerCase() === 'y' || (ev.key.toLowerCase() === 'z' && ev.shiftKey))){ ev.preventDefault(); redo(); }
