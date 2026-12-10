@@ -41,7 +41,18 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:1.2rem;padding:1
 @media (max-width:900px){main{grid-template-columns:1fr}}
 
 #docwrap{position:relative;background:var(--panel);border:1px solid var(--rule);border-radius:8px;padding:2.2rem 2.4rem 2.4rem}
-#doc{font-family:var(--read);font-size:1.15rem;line-height:2.95;white-space:pre-wrap;max-width:68ch;position:relative;z-index:1}
+#doc{font-family:var(--read);font-size:1.15rem;line-height:2.95;white-space:pre-wrap;max-width:68ch;position:relative;z-index:1;unicode-bidi:plaintext;text-align:start}
+#wsPanel .ws-tools{display:flex;gap:.35rem;margin-bottom:.5rem}
+#wsPanel .ws-tools input{flex:1;min-width:0;border:1px solid var(--rule);border-radius:6px;padding:.35rem .5rem;font:inherit;background:var(--panel);color:var(--ink)}
+.ws-list{list-style:none;margin:0;padding:0;max-height:260px;overflow:auto;border:1px solid var(--rule);border-radius:6px}
+.ws-list button{display:flex;width:100%;justify-content:space-between;gap:.5rem;border:none;background:none;padding:.3rem .5rem;text-align:left;font-size:.86rem}
+.ws-list button:hover{background:var(--soft)}
+.ws-list button.on{background:var(--soft);box-shadow:inset 3px 0 0 var(--accent);font-weight:600}
+.ws-list .n{color:var(--muted);font-size:.78rem;white-space:nowrap}
+.ws-foot{display:flex;gap:.4rem;margin-top:.6rem;flex-wrap:wrap}
+#pager{display:flex;align-items:center;gap:.6rem;margin:-1rem 0 1rem;font-family:var(--ui)}
+#pager[hidden]{display:none}
+#pager .hint{margin:0}
 #arcs{position:absolute;left:0;top:0;pointer-events:none;z-index:2;overflow:visible}
 .seg.ann{cursor:pointer;border-radius:2px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .chip{display:inline-block;user-select:none;-webkit-user-select:none;font-family:var(--ui);font-size:.68rem;font-weight:600;line-height:1;padding:.2rem .35rem;margin:0 .15rem;border-radius:4px;background:var(--c);color:#fff;vertical-align:.35em;cursor:pointer}
@@ -124,6 +135,7 @@ aside{display:flex;flex-direction:column;gap:1rem}
   <h1>DiscoNER<span>discontinuous entity annotator</span></h1>
   <div class="tools">
     <label class="btn primary" tabindex="0" title="Open a .txt, .html, .md or .json file, or a CADEC .txt + .ann pair (select both)">Open file<input id="file" type="file" accept=".txt,.text,.html,.htm,.md,.markdown,.json,.ann" multiple hidden></label>
+    <label class="btn" tabindex="0" id="folderBtn" title="Open a whole folder of documents (e.g. CADEC: text + original) into the document database">Open folder<input id="folderIn" type="file" webkitdirectory multiple hidden></label>
     <button class="btn" id="driveBtn" title="Open files from Google Drive (text, HTML, JSON, .ann, or a Google Doc)">Google Drive</button>
     <button class="btn" id="example">Load example</button>
     <button class="btn" id="undo" title="Undo (Ctrl+Z)">Undo</button>
@@ -139,10 +151,25 @@ aside{display:flex;flex-direction:column;gap:1rem}
 
 <main>
   <section id="docwrap" aria-label="Document">
+    <div id="pager" hidden><button class="btn" id="pagePrev" aria-label="Previous page">◀</button><span id="pageInfo" class="hint"></span><button class="btn" id="pageNext" aria-label="Next page">▶</button></div>
     <div id="doc"></div>
     <svg id="arcs" aria-hidden="true"></svg>
   </section>
   <aside>
+    <div class="panel" id="wsPanel" hidden>
+      <h2>Documents <small id="wsCount"></small></h2>
+      <div class="ws-tools">
+        <button class="btn" id="wsPrev" aria-label="Previous document">◀</button>
+        <input type="search" id="wsSearch" placeholder="Search documents" aria-label="Search documents">
+        <button class="btn" id="wsNext" aria-label="Next document">▶</button>
+      </div>
+      <ul class="ws-list" id="wsList"></ul>
+      <div class="ws-foot">
+        <button class="btn" id="wsExport" title="Download every document with its annotations as one JSON file">Download all</button>
+        <button class="btn" id="wsClear">Close workspace</button>
+      </div>
+      <p class="hint" id="wsStatus"></p>
+    </div>
     <div class="panel" id="evalPanel" hidden></div>
     <div class="panel" id="selPanel"></div>
     <div class="panel">
@@ -275,13 +302,41 @@ function removeType(name){
 
 /* ---------- loading and saving ---------- */
 function loadDoc(text, entities, types, fileName){
-  state = {text, types, entities, nextId:1, fileName};
+  if (state && state.docId) flushSave();
+  state = {text, types, entities, nextId:1, fileName, docId:null};
   const nums = entities.map(e => parseInt(String(e.id).replace(/\D/g,''),10)).filter(n => !isNaN(n));
   state.nextId = (nums.length ? Math.max(...nums) : 0) + 1;
   selectedId = null; hoverId = null; undoStack = []; redoStack = [];
   loadedAt = Date.now(); $('#evalPanel').hidden = true;
+  page = 0; computePages();
   render();
 }
+
+/* Files store character offsets in Unicode code points, like Python and BRAT tools.
+   JavaScript strings count UTF-16 units, which differ only after emoji or rare characters
+   (outside the Basic Multilingual Plane). These maps convert in both directions. */
+const ASTRAL = /[\uD800-\uDBFF][\uDC00-\uDFFF]/;
+function cpToUnitMap(text){
+  if (!ASTRAL.test(text)) return null;
+  const m = []; let u = 0;
+  for (const ch of text){ m.push(u); u += ch.length; }
+  m.push(u); return m;
+}
+function unitToCpMap(text){
+  if (!ASTRAL.test(text)) return null;
+  const m = new Array(text.length + 1); let cp = 0, u = 0;
+  for (const ch of text){ m[u] = cp; if (ch.length === 2) m[u + 1] = cp + 1; u += ch.length; cp++; }
+  m[u] = cp; return m;
+}
+const cpLength = text => ASTRAL.test(text) ? [...text].length : text.length;
+/* file offsets -> internal offsets (null if out of range) */
+function spansIn(text, spans, map){
+  const n = cpLength(text);
+  if (spans.some(sp => sp.length !== 2 || !(sp[0] >= 0 && sp[1] > sp[0] && sp[1] <= n))) return null;
+  return map ? spans.map(([a,b]) => [map[a], map[b]]) : spans;
+}
+/* internal offsets -> file offsets */
+const spansOut = (spans, map) => map ? spans.map(([a,b]) => [map[a], map[b]]) : spans;
 
 function parseJSONDoc(obj){
   const text = obj.text ?? obj.document;
@@ -294,12 +349,14 @@ function parseJSONDoc(obj){
   } else types = DEFAULT_TYPES.map(t => ({...t}));
   const raw = obj.entities || obj.annotations || [];
   const entities = []; let skipped = 0, auto = 1;
+  const cmap = cpToUnitMap(text);
   for (const r of raw){
     const type = r.type || r.label || r.entity_type;
     let spans = r.spans || r.offsets || (r.start != null ? [[r.start, r.end]] : null);
     if (!type || !Array.isArray(spans)){ skipped++; continue; }
     spans = spans.map(s => Array.isArray(s) ? [Number(s[0]), Number(s[1])] : [Number(s.start), Number(s.end)]);
-    if (!spans.length || spans.some(([s,e]) => !(s >= 0 && e > s && e <= text.length))){ skipped++; continue; }
+    spans = spans.length ? spansIn(text, spans, cmap) : null;
+    if (!spans){ skipped++; continue; }
     if (!types.some(t => t.name === type)) types.push({name:type, color:PALETTE[types.length % PALETTE.length]});
     entities.push({id: r.id ? String(r.id) : 'T' + (auto++), type, spans:normSpans(spans), ...(r.note ? {note:String(r.note)} : {})});
   }
@@ -309,12 +366,13 @@ function parseJSONDoc(obj){
 }
 
 function exportJSON(){
+  const umap = unitToCpMap(state.text);
   return {
     text: state.text,
     entity_types: state.types,
     entities: state.entities.map(e => {
       const spans = sortSpans(e.spans);
-      return {id:e.id, type:e.type, spans, fragments: spans.map(([s,t]) => state.text.slice(s,t)),
+      return {id:e.id, type:e.type, spans: spansOut(spans, umap), fragments: spans.map(([s,t]) => state.text.slice(s,t)),
               text: entText(e), discontinuous: spans.length > 1, ...(e.note ? {note:e.note} : {})};
     })
   };
@@ -328,14 +386,15 @@ function parseBrat(text, ann){
   const types = DEFAULT_TYPES.map(t => ({...t}));
   const entities = [], notes = {};
   let skipped = 0, mismatched = 0;
+  const cmap = cpToUnitMap(text);
   for (const line of ann.split(/\r?\n/)){
     if (!line.trim()) continue;
     const cols = line.split('\t');
     if (/^T\d+$/.test(cols[0]) && cols.length >= 2){
       const info = cols[1].trim(), sp = info.indexOf(' ');
       const type = info.slice(0, sp);
-      const spans = info.slice(sp + 1).split(';').map(p => p.trim().split(/\s+/).map(Number));
-      if (!type || spans.some(s => s.length !== 2 || !(s[0] >= 0 && s[1] > s[0] && s[1] <= text.length))){ skipped++; continue; }
+      const spans = spansIn(text, info.slice(sp + 1).split(';').map(p => p.trim().split(/\s+/).map(Number)), cmap);
+      if (!type || !spans){ skipped++; continue; }
       if (cols[2] != null){
         const want = cols[2].replace(/\s+/g,' ').trim();
         const got = spans.map(([s,e]) => text.slice(s,e)).join(' ').replace(/\s+/g,' ').trim();
@@ -353,11 +412,11 @@ function parseBrat(text, ann){
 }
 
 function exportBrat(){
-  const lines = [];
+  const lines = [], umap = unitToCpMap(state.text);
   [...state.entities].sort((a,b) => sortSpans(a.spans)[0][0] - sortSpans(b.spans)[0][0]).forEach((e,i) => {
     const spans = sortSpans(e.spans);
     const frag = spans.map(([s,t]) => state.text.slice(s,t).replace(/\s+/g,' ')).join(' ');
-    lines.push(`${e.id}\t${e.type} ${spans.map(([s,t]) => s + ' ' + t).join(';')}\t${frag}`);
+    lines.push(`${e.id}\t${e.type} ${spansOut(spans, umap).map(([s,t]) => s + ' ' + t).join(';')}\t${frag}`);
     if (e.note) lines.push(`#${i+1}\tAnnotatorNotes ${e.id}\t${e.note}`);
   });
   return lines.join('\n') + '\n';
@@ -374,21 +433,48 @@ const baseName = () => (state.fileName || 'document').replace(/\.(txt|text|json|
 
 /* Read the visible text of an HTML page. DOMParser builds an inert document:
    scripts are never executed and nothing is fetched. */
-const BLOCK = new Set(['ADDRESS','ARTICLE','ASIDE','BLOCKQUOTE','BR','DD','DIV','DL','DT','FIELDSET','FIGCAPTION','FIGURE','FOOTER','FORM','H1','H2','H3','H4','H5','H6','HEADER','HR','LI','MAIN','NAV','OL','P','PRE','SECTION','TABLE','TR','UL']);
+const BLOCK = new Set(['ADDRESS','ARTICLE','ASIDE','BLOCKQUOTE','DIV','DL','FIELDSET','FIGURE','FOOTER','FORM','H1','H2','H3','H4','H5','H6','HEADER','HR','MAIN','NAV','OL','P','PRE','SECTION','TABLE','UL','DETAILS']);
+const LINE = new Set(['LI','DT','DD','FIGCAPTION','CAPTION','SUMMARY']);
+/* Tables become one line per row with cells separated by " | ";
+   images become [image: alt text] so their place in the text is kept. */
 function htmlToText(html){
   const d = new DOMParser().parseFromString(html, 'text/html');
-  d.querySelectorAll('script,style,noscript,template,iframe,object,svg,head').forEach(n => n.remove());
-  let out = '';
-  (function walk(n){
-    if (n.nodeType === 3){ out += n.nodeValue.replace(/\s+/g, ' '); return; }
+  d.querySelectorAll('script,style,noscript,template,iframe,object,embed,svg,canvas,head,button,select,input,textarea').forEach(n => n.remove());
+  const out = []; let pre = 0;   // pieces of text; joined once at the end (fast for huge pages)
+  const nl = () => { out.push('\n'); };
+  const line = () => {            // start a new line unless we are already at one
+    while (out.length && /^[ \t]*$/.test(out[out.length - 1]) && out[out.length - 1] !== '\n') out.pop();
+    if (out.length && !out[out.length - 1].endsWith('\n')) out.push('\n');
+  };
+  const stack = [[d.body || d.documentElement, 0]];
+  // iterative walk (deep pages cannot overflow the call stack)
+  const visit = (n) => {
+    if (n.nodeType === 3){ const v = pre ? n.nodeValue : n.nodeValue.replace(/\s+/g, ' '); if (v) out.push(v); return; }
     if (n.nodeType !== 1) return;
-    const blk = BLOCK.has(n.tagName);
-    if (blk) out += '\n';
-    if (n.tagName === 'TD' || n.tagName === 'TH') out += ' ';
-    n.childNodes.forEach(walk);
-    if (blk) out += '\n';
-  })(d.body || d.documentElement);
-  return out.split('\n').map(l => l.replace(/[ \t]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    const tag = n.tagName;
+    if (tag === 'BR'){ nl(); return; }
+    if (tag === 'IMG'){
+      const alt = (n.getAttribute('alt') || n.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+      out.push(alt ? ` [image: ${alt}] ` : ' [image] '); return;
+    }
+    if (tag === 'TR'){
+      line();
+      [...n.children].filter(c => c.tagName === 'TD' || c.tagName === 'TH').forEach((c, i) => { if (i) out.push(' | '); walkTree(c); });
+      line(); return;
+    }
+    const blk = BLOCK.has(tag), ln = LINE.has(tag);
+    if (blk) nl(); else if (ln) line();
+    if (tag === 'LI') out.push('• ');
+    if (tag === 'PRE') pre++;
+    for (const c of n.childNodes) visit(c);
+    if (tag === 'PRE') pre--;
+    if (blk) nl(); else if (ln) line();
+  };
+  const walkTree = n => visit(n);
+  try { visit(stack[0][0]); }
+  catch (err){ if (!(err instanceof RangeError)) throw err; return (d.body || d.documentElement).textContent.replace(/[ \t]+/g, ' ').trim(); }
+  return out.join('').replace(/ /g, ' ').split('\n').map(l => l.replace(/[ \t]+/g, ' ').trim()).join('\n')
+    .replace(/\n{3,}/g, '\n\n').replace(/^(• |\| )+$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
 }
 /* Markdown: keep the words, drop the markup characters that are not text. */
 function markdownToText(md){
@@ -536,8 +622,9 @@ function exportHTML(){
   const title = baseName();
   const counts = state.types.map(t => [t, state.entities.filter(e => e.type === t.name).length]).filter(([,n]) => n);
   const nDisc = state.entities.filter(e => e.spans.length > 1).length;
+  const umap = unitToCpMap(state.text);
   const rows = [...state.entities].sort((a,b) => sortSpans(a.spans)[0][0] - sortSpans(b.spans)[0][0])
-    .map(e => `<tr><td>${esc(e.id)}</td><td><span class="chip" style="--c:${typeColor(e.type)}">${esc(e.type)}</span></td><td>${esc(entText(e))}</td><td>${sortSpans(e.spans).map(([a,b]) => a + '–' + b).join(', ')}</td></tr>`).join('');
+    .map(e => `<tr><td>${esc(e.id)}</td><td><span class="chip" style="--c:${typeColor(e.type)}">${esc(e.type)}</span></td><td>${esc(entText(e))}</td><td>${spansOut(sortSpans(e.spans), umap).map(([a,b]) => a + '–' + b).join(', ')}</td></tr>`).join('');
   const data = JSON.stringify(exportJSON()).replace(/</g, '\\u003c');
   const arcs = JSON.stringify(state.entities.filter(e => e.spans.length > 1).map(e => ({c:typeColor(e.type), s:sortSpans(e.spans)})));
   return `<!DOCTYPE html>
@@ -551,6 +638,9 @@ h1{font-family:Georgia,serif;font-weight:600;font-size:1.4rem;margin:0 0 .3rem}
 .card{background:#fff;border:1px solid #d7dce5;border-radius:8px;padding:1.6rem 2rem;margin-bottom:1rem}
 #docwrap{position:relative}
 #doc{font-family:Georgia,"Times New Roman",serif;font-size:1.15rem;line-height:2.95;white-space:pre-wrap;position:relative;z-index:1}
+#pager{display:flex;align-items:center;gap:.6rem;margin:-1rem 0 1rem;font-family:var(--ui)}
+#pager[hidden]{display:none}
+#pager .hint{margin:0}
 #arcs{position:absolute;left:0;top:0;pointer-events:none;z-index:2;overflow:visible}
 .seg.ann{border-radius:2px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .chip{display:inline-block;font-size:.68rem;font-weight:600;line-height:1;padding:.2rem .35rem;margin:0 .15rem;border-radius:4px;background:var(--c);color:#fff;vertical-align:.35em;font-family:system-ui,sans-serif}
@@ -664,6 +754,181 @@ document.querySelectorAll('[data-drive]').forEach(b => b.onclick = () => openFro
 $('#driveHelpClose').onclick = () => { $('#driveHelp').hidden = true; };
 $('#driveHelp').addEventListener('click', ev => { if (ev.target.id === 'driveHelp') $('#driveHelp').hidden = true; });
 
+/* ---------- document database (workspace) ----------
+   A folder of documents is stored in a database and loaded one document at a
+   time, asynchronously, so a large corpus never has to sit in memory at once.
+   Two interchangeable back ends with the same four calls:
+     browser: IndexedDB, built into every browser (used on the live site)
+     server:  server.py with SQLite (used when DiscoNER is opened from that server)
+   Documents are stored in the DiscoNER JSON format, offsets in code points. */
+const reqP = r => new Promise((ok, fail) => { r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error); });
+const txDone = t => new Promise((ok, fail) => { t.oncomplete = () => ok(); t.onerror = t.onabort = () => fail(t.error || new Error('Database write failed')); });
+let dbP = null;
+function idb(){
+  return dbP = dbP || new Promise((ok, fail) => {
+    const r = indexedDB.open('disconer', 1);
+    r.onupgradeneeded = () => { const db = r.result; db.createObjectStore('docs', {keyPath:'id'}); db.createObjectStore('meta', {keyPath:'id'}); };
+    r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error);
+  });
+}
+const metaOf = d => ({id:d.id, name:d.name, chars:d.text.length, n:d.entities.length, disc:d.entities.filter(e => e.spans.length > 1).length, updated:Date.now()});
+const browserStore = {
+  label: 'browser database (IndexedDB)',
+  async list(){ const db = await idb(); return reqP(db.transaction('meta').objectStore('meta').getAll()); },
+  async get(id){ const db = await idb(); return reqP(db.transaction('docs').objectStore('docs').get(id)); },
+  async putMany(docs){
+    const db = await idb(), t = db.transaction(['docs','meta'], 'readwrite');
+    docs.forEach(d => { t.objectStore('docs').put(d); t.objectStore('meta').put(metaOf(d)); });
+    return txDone(t);
+  },
+  async clear(){ const db = await idb(), t = db.transaction(['docs','meta'], 'readwrite'); t.objectStore('docs').clear(); t.objectStore('meta').clear(); return txDone(t); }
+};
+async function api(path, opt){
+  const r = await fetch(path, opt);
+  if (!r.ok) throw new Error(`Server error ${r.status} on ${path}`);
+  return r.status === 204 ? null : r.json();
+}
+const serverStore = {
+  label: 'server database (SQLite, server.py)',
+  list: () => api('api/docs'),
+  get: id => api('api/docs/' + encodeURIComponent(id)),
+  putMany: docs => api('api/docs', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(docs)}),
+  clear: () => api('api/docs', {method:'DELETE'})
+};
+let store = browserStore, wsMeta = [], saveTimer = null, lastSaved = '';
+
+function docRecord(){
+  const j = exportJSON();
+  return {id:state.docId, name:state.fileName, text:j.text, entity_types:j.entity_types,
+          entities:j.entities.map(e => ({id:e.id, type:e.type, spans:e.spans, ...(e.note ? {note:e.note} : {})}))};
+}
+function scheduleSave(){ clearTimeout(saveTimer); saveTimer = setTimeout(flushSave, 400); }
+async function flushSave(){
+  clearTimeout(saveTimer);
+  if (!state.docId) return;
+  const rec = docRecord(), js = JSON.stringify(rec);
+  if (js === lastSaved) return;
+  try {
+    await store.putMany([rec]); lastSaved = js;
+    const m = metaOf(rec), i = wsMeta.findIndex(x => x.id === rec.id);
+    if (i >= 0) wsMeta[i] = m;
+    renderWorkspace(); $('#wsStatus').textContent = `Saved ${rec.name} to the ${store.label}`;
+  } catch (err){ $('#wsStatus').textContent = 'Could not save: ' + (err.message || err); }
+}
+async function openWsDoc(id){
+  await flushSave();
+  const rec = await store.get(id);
+  if (!rec) return toast('That document is no longer in the database');
+  const d = parseJSONDoc(rec);
+  loadDoc(d.text, d.entities, d.types, rec.name);
+  state.docId = rec.id; lastSaved = JSON.stringify(docRecord());
+  renderWorkspace();
+  const it = $('#wsList button.on'); if (it) it.scrollIntoView({block:'nearest'});
+}
+function renderWorkspace(){
+  const p = $('#wsPanel');
+  if (!wsMeta.length){ p.hidden = true; return; }
+  p.hidden = false;
+  const q = $('#wsSearch').value.trim().toLowerCase();
+  const list = q ? wsMeta.filter(m => m.name.toLowerCase().includes(q)) : wsMeta;
+  const ann = wsMeta.filter(m => m.n).length;
+  $('#wsCount').textContent = `(${wsMeta.length.toLocaleString()}, ${ann.toLocaleString()} with entities)`;
+  $('#wsList').innerHTML = list.slice(0, 2000).map(m => `<li><button data-doc="${escAttr(m.id)}" class="${m.id === state.docId ? 'on' : ''}"><span>${esc(m.name)}</span><span class="n">${m.n} ent${m.disc ? ' · ' + m.disc + ' disc' : ''}</span></button></li>`).join('')
+    + (list.length > 2000 ? `<li class="hint" style="padding:.3rem .5rem">${(list.length - 2000).toLocaleString()} more; use search</li>` : '');
+}
+$('#wsList').addEventListener('click', ev => { const b = ev.target.closest('[data-doc]'); if (b) openWsDoc(b.dataset.doc); });
+$('#wsSearch').addEventListener('input', renderWorkspace);
+function wsStep(d){
+  if (!wsMeta.length) return;
+  const i = wsMeta.findIndex(m => m.id === state.docId);
+  const j = i < 0 ? 0 : Math.max(0, Math.min(wsMeta.length - 1, i + d));
+  if (wsMeta[j].id !== state.docId) openWsDoc(wsMeta[j].id);
+}
+$('#wsPrev').onclick = () => wsStep(-1);
+$('#wsNext').onclick = () => wsStep(1);
+
+const SRC_EXT = ['.txt','.text','.html','.htm','.md','.markdown','.json'];
+const stem = f => f.name.replace(/\.[^.]+$/, '');
+async function importFolder(list){
+  const files = [...list].filter(f => !f.name.startsWith('.'));
+  const srcs = files.filter(f => isExt(f, ...SRC_EXT));
+  if (!srcs.length) return toast('No .txt, .html, .md or .json documents in that folder');
+  const anns = {};
+  files.filter(f => isExt(f, '.ann')).forEach(f => {
+    const k = stem(f), path = f.webkitRelativePath || f.name;
+    // CADEC has several .ann folders; prefer "original" (the entity annotations)
+    if (!anns[k] || /(^|\/)original\//.test(path)) anns[k] = f;
+  });
+  await flushSave();
+  const status = $('#wsStatus'), t0 = performance.now();
+  $('#wsPanel').hidden = false;
+  let batch = [], done = 0, withAnn = 0, skippedEnt = 0, bad = [];
+  const seen = new Set(wsMeta.map(m => m.id));
+  for (const f of srcs){
+    try {
+      const raw = await f.text();
+      let text, ents = [], types = DEFAULT_TYPES.map(t => ({...t}));
+      if (isExt(f, '.json')){
+        const d = parseJSONDoc(JSON.parse(raw)); text = d.text; types = d.types;
+        const um = unitToCpMap(text); ents = d.entities.map(e => ({...e, spans:spansOut(e.spans, um)}));
+      } else {
+        text = isExt(f, '.html', '.htm') ? htmlToText(raw) : isExt(f, '.md', '.markdown') ? markdownToText(raw) : raw;
+        const a = anns[stem(f)];
+        if (a){
+          const d = parseBrat(text, await a.text()), um = unitToCpMap(text);
+          ents = d.entities.map(e => ({...e, spans:spansOut(e.spans, um)})); types = d.types; skippedEnt += d.skipped; withAnn++;
+        }
+      }
+      let id = stem(f), k = 2;
+      while (seen.has(id)) id = stem(f) + '_' + k++;
+      seen.add(id);
+      batch.push({id, name:f.name, text, entity_types:types, entities:ents});
+    } catch (err){ bad.push(f.name); }
+    done++;
+    if (batch.length >= 100 || done === srcs.length){
+      await store.putMany(batch); batch = [];
+      status.textContent = `Imported ${done.toLocaleString()} / ${srcs.length.toLocaleString()} documents…`;
+      await new Promise(requestAnimationFrame);
+    }
+  }
+  wsMeta = (await store.list()).sort((a,b) => a.name.localeCompare(b.name, undefined, {numeric:true}));
+  status.textContent = `Imported ${(srcs.length - bad.length).toLocaleString()} documents (${withAnn.toLocaleString()} with .ann annotations) into the ${store.label} in ${((performance.now() - t0)/1000).toFixed(1)} s.` +
+    (skippedEnt ? ` ${skippedEnt} entities skipped (offsets outside the text).` : '') + (bad.length ? ` Could not read: ${bad.slice(0,3).join(', ')}.` : '');
+  renderWorkspace();
+  if (!state.docId && wsMeta.length) openWsDoc(wsMeta[0].id);
+}
+$('#folderIn').addEventListener('change', ev => { const f = [...ev.target.files]; ev.target.value = ''; importFolder(f).catch(err => toast(err.message || String(err))); });
+$('#folderBtn').addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); $('#folderIn').click(); } });
+
+$('#wsExport').onclick = async () => {
+  await flushSave();
+  const docs = [];
+  for (const m of wsMeta) docs.push(await store.get(m.id));
+  saveFile(JSON.stringify({format:'disconer-corpus', documents:docs}), 'disconer_corpus.json', 'application/json');
+};
+$('#wsClear').onclick = async () => {
+  const b = $('#wsClear');
+  if (b.dataset.confirm !== '1'){ b.dataset.confirm = '1'; b.textContent = 'Click again to remove all'; setTimeout(() => { b.dataset.confirm = ''; b.textContent = 'Close workspace'; }, 4000); return; }
+  b.dataset.confirm = ''; b.textContent = 'Close workspace';
+  clearTimeout(saveTimer); await store.clear(); wsMeta = []; state.docId = null; lastSaved = '';
+  renderWorkspace(); toast('Workspace removed from the ' + store.label);
+};
+window.addEventListener('beforeunload', () => { flushSave(); });
+
+(async function initStore(){
+  if (/^https?:$/.test(location.protocol)){
+    try {
+      const h = await fetch('api/health', {cache:'no-store'});
+      if (h.ok && (await h.json()).backend === 'sqlite') store = serverStore;
+    } catch (err){ /* no server: stay with the browser database */ }
+  }
+  try {
+    wsMeta = (await store.list()).sort((a,b) => a.name.localeCompare(b.name, undefined, {numeric:true}));
+    if (wsMeta.length) $('#wsStatus').textContent = `${wsMeta.length.toLocaleString()} documents in the ${store.label}. Click one to continue.`;
+    renderWorkspace();
+  } catch (err){ console.warn('Document database unavailable', err); }
+})();
+
 /* ---------- batch evaluation (many documents, e.g. a model's output on a corpus) ---------- */
 const batch = {pred:[], gold:[], rows:null};
 const docName = name => name.split('/').pop().replace(/\.(ann|json)$/i,'').replace(/_annotated$/,'');
@@ -754,7 +1019,7 @@ $('#batchRun').onclick = runBatch;
 $('#batchCsv').onclick = batchCsv;
 
 /* ---------- rendering ---------- */
-function render(){ renderDoc(); renderSelected(); renderTypes(); renderEntities(); renderHeader(); }
+function render(){ renderDoc(); renderSelected(); renderTypes(); renderEntities(); renderHeader(); if (state.docId) scheduleSave(); }
 
 function renderHeader(){
   $('#undo').disabled = !undoStack.length;
@@ -765,16 +1030,65 @@ function renderHeader(){
   $('#fname').textContent = state.fileName || '';
 }
 
+/* Each entity gets an underline lane so overlapping entities stack.
+   Sweep over entities sorted by start; only entities still open can collide. */
 function lanes(){
-  const rs = state.entities.map(e => ({id:e.id, a:Math.min(...e.spans.map(s=>s[0])), b:Math.max(...e.spans.map(s=>s[1]))}))
-    .sort((x,y) => x.a - y.a || (y.b - y.a) - (x.b - x.a));
-  const lane = {}, placed = [];
+  const rs = state.entities.map(e => {
+    let a = Infinity, b = -Infinity;
+    for (const [s,t] of e.spans){ if (s < a) a = s; if (t > b) b = t; }
+    return {id:e.id, a, b};
+  }).sort((x,y) => x.a - y.a || (y.b - y.a) - (x.b - x.a));
+  const lane = {}; let open = [];
   for (const r of rs){
-    let L = 0;
-    while (placed.some(p => p.L === L && p.a < r.b && r.a < p.b)) L++;
-    lane[r.id] = L; placed.push({...r, L});
+    open = open.filter(p => p.b > r.a);
+    const used = new Set(open.map(p => p.L));
+    let L = 0; while (used.has(L)) L++;
+    lane[r.id] = L; open.push({b:r.b, L});
   }
   return lane;
+}
+
+/* ---------- pages for long documents ----------
+   Documents longer than PAGE_CHARS are split into pages at paragraph breaks
+   that no entity crosses; only the current page is drawn, so editing stays
+   fast however long the document is. Lists, export and evaluation still use
+   the whole document. */
+const PAGE_CHARS = 20000;
+let pages = [[0, 0]], page = 0;
+function computePages(){
+  const T = state.text || '';
+  if (T.length <= PAGE_CHARS * 1.5){ pages = [[0, T.length]]; page = 0; return; }
+  // extents of entities, to avoid cutting through one
+  const ext = state.entities.map(e => [Math.min(...e.spans.map(s => s[0])), Math.max(...e.spans.map(s => s[1]))]).sort((a,b) => a[0] - b[0]);
+  const covered = x => { for (const [a,b] of ext){ if (a >= x) break; if (b > x) return true; } return false; };
+  const out = []; let start = 0;
+  while (T.length - start > PAGE_CHARS * 1.5){
+    let cut = -1, from = start + PAGE_CHARS;
+    for (const re of [/\n\s*\n/g, /\n/g, /[.!?。]\s/g, /\s/g]){
+      re.lastIndex = from;
+      let m;
+      while ((m = re.exec(T)) && m.index < start + PAGE_CHARS * 1.5){
+        const x = m.index + m[0].length;
+        if (!covered(x)){ cut = x; break; }
+      }
+      if (cut > 0) break;
+    }
+    if (cut < 0) break;
+    out.push([start, cut]); start = cut;
+  }
+  out.push([start, T.length]);
+  pages = out; page = Math.min(page, pages.length - 1);
+}
+const pageRange = () => pages[page] || [0, (state.text || '').length];
+function pageOfPos(x){ const i = pages.findIndex(([a,b]) => x >= a && x < b); return i < 0 ? pages.length - 1 : i; }
+function goPage(i){ page = Math.max(0, Math.min(pages.length - 1, i)); renderDoc(); renderEntities(); $('#docwrap').scrollIntoView({block:'start'}); }
+function renderPager(){
+  const bar = $('#pager');
+  if (pages.length < 2){ bar.hidden = true; return; }
+  bar.hidden = false;
+  const [a,b] = pages[page];
+  $('#pageInfo').textContent = `Page ${page + 1} of ${pages.length} (characters ${a.toLocaleString()}–${b.toLocaleString()} of ${state.text.length.toLocaleString()})`;
+  $('#pagePrev').disabled = page === 0; $('#pageNext').disabled = page === pages.length - 1;
 }
 
 function renderDoc(){
@@ -783,23 +1097,33 @@ function renderDoc(){
     doc.innerHTML = '<div class="empty"><strong>No document open</strong>Open a .txt, .html or .md file to start annotating, or a .json file to continue an earlier session.</div>';
     $('#arcs').innerHTML = ''; segEls = []; return;
   }
-  doc.innerHTML = docHTML(selectedId);
+  const [from, to] = pageRange();
+  doc.innerHTML = docHTML(selectedId, from, to);
+  renderPager();
   segEls = [...doc.querySelectorAll('.seg')].map(el => ({el, s:+el.dataset.s, e:+el.dataset.e}));
   requestAnimationFrame(drawArcs);
 }
-function docHTML(selectedId){
-  const T = state.text, ents = state.entities;
+function docHTML(selectedId, from = 0, to = state.text.length){
+  const T = state.text;
+  const ents = from === 0 && to === T.length ? state.entities
+    : state.entities.filter(e => e.spans.some(([s,t]) => s < to && t > from));
   const lane = lanes();
-  const bset = new Set([0, T.length]);
+  const bset = new Set([from, to]);
   ents.forEach(e => e.spans.forEach(([s,t]) => { bset.add(s); bset.add(t); }));
-  const b = [...bset].sort((x,y) => x-y);
+  const b = [...bset].filter(x => x >= from && x <= to).sort((x,y) => x-y);
   const endsAt = {};
   ents.forEach(e => { const last = Math.max(...e.spans.map(s=>s[1])); (endsAt[last] = endsAt[last] || []).push(e); });
 
+  /* sweep line: which entities cover each segment between two boundaries */
+  const starts = {}, ends = {};
+  ents.forEach(e => e.spans.forEach(([s,t]) => { (starts[s] = starts[s] || []).push(e); (ends[t] = ends[t] || []).push(e); }));
+  const active = new Map();   // entity -> number of its spans covering this point
   let html = '';
   for (let i = 0; i < b.length - 1; i++){
     const a = b[i], z = b[i+1];
-    const cov = ents.filter(e => e.spans.some(([s,t]) => s <= a && z <= t)).sort((x,y) => lane[x.id] - lane[y.id]);
+    (ends[a] || []).forEach(e => { const n = active.get(e) - 1; n ? active.set(e, n) : active.delete(e); });
+    (starts[a] || []).forEach(e => active.set(e, (active.get(e) || 0) + 1));
+    const cov = [...active.keys()].sort((x,y) => lane[x.id] - lane[y.id]);
     const txt = esc(T.slice(a,z));
     if (!cov.length){
       html += `<span class="seg" data-s="${a}" data-e="${z}">${txt}</span>`;
@@ -826,7 +1150,13 @@ function docHTML(selectedId){
   return html;
 }
 
-function segsIn([s,e]){ return segEls.filter(x => x.s >= s && x.e <= e); }
+function segsIn([s,e]){
+  let lo = 0, hi = segEls.length;
+  while (lo < hi){ const m = (lo + hi) >> 1; if (segEls[m].s < s) lo = m + 1; else hi = m; }
+  const out = [];
+  for (let i = lo; i < segEls.length && segEls[i].e <= e; i++) out.push(segEls[i]);
+  return out;
+}
 function firstRect(sp){ const g = segsIn(sp); return g.length ? g[0].el.getClientRects()[0] : null; }
 function lastRect(sp){ const g = segsIn(sp); if (!g.length) return null; const r = g[g.length-1].el.getClientRects(); return r[r.length-1]; }
 
@@ -891,8 +1221,10 @@ function renderTypes(){
 }
 
 function renderEntities(){
-  const list = [...state.entities].sort((a,b) => Math.min(...a.spans.map(s=>s[0])) - Math.min(...b.spans.map(s=>s[0])));
-  $('#entCount').textContent = list.length ? `(${list.length})` : '';
+  const first = e => { let m = Infinity; for (const [s] of e.spans) if (s < m) m = s; return m; };
+  const [pa, pb] = pageRange(), paged = pages.length > 1;
+  const list = (paged ? state.entities.filter(e => { const f = first(e); return f >= pa && f < pb; }) : [...state.entities]).sort((a,b) => first(a) - first(b));
+  $('#entCount').textContent = paged ? `(${list.length.toLocaleString()} on this page, ${state.entities.length.toLocaleString()} in total)` : list.length ? `(${list.length})` : '';
   $('#ents').innerHTML = list.length ? list.map(e => `<li>
       <button class="ent-item${e.id === selectedId ? ' on' : ''}" data-id="${e.id}" style="--c:${typeColor(e.type)}">
         <span class="sw"></span><span class="id">${e.id}</span><span class="txt">${esc(entText(e))}</span></button>
@@ -902,7 +1234,14 @@ function renderEntities(){
   $('#ents').querySelectorAll('[data-del]').forEach(b => b.onclick = () => deleteEntity(b.dataset.del));
 }
 
-function select(id){ selectedId = id; hidePop(); render(); }
+function select(id){
+  selectedId = id; hidePop();
+  const e = getEnt(id);
+  if (e){ const p = pageOfPos(sortSpans(e.spans)[0][0]); if (p !== page) page = p; }
+  render();
+}
+$('#pagePrev').onclick = () => goPage(page - 1);
+$('#pageNext').onclick = () => goPage(page + 1);
 function scrollToEnt(id){
   const e = getEnt(id); if (!e) return;
   const g = segsIn(sortSpans(e.spans)[0]);
@@ -930,14 +1269,34 @@ function posOf(node, off){
   const chip = el.closest('.chip');
   return chip ? chipPos(chip) : null;
 }
+/* Word snapping for any language.
+   Scripts written with spaces (Latin, Cyrillic, Greek, Arabic, Hebrew, Devanagari, ...):
+   extend to whole words; \p{M} keeps vowel signs and accents attached.
+   Scripts written without spaces (Chinese, Japanese, Thai, Lao, Khmer, Myanmar):
+   snap to the browser's dictionary word boundaries (Intl.Segmenter), never to the whole sentence. */
+const NOSPACE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+const WORDCH = /[\p{L}\p{M}\p{N}'’\-]/u;
+const SEGMENTER = (typeof Intl !== 'undefined' && Intl.Segmenter) ? new Intl.Segmenter(undefined, {granularity:'word'}) : null;
 function snap(s, e){
-  const T = state.text, isW = ch => /[\p{L}\p{N}'’\-]/u.test(ch || '');
-  const trim = /[\s.,;:!?()"“”]/;
-  while (s < e && trim.test(T[s])) s++;
-  while (e > s && trim.test(T[e-1])) e--;
+  const T = state.text;
+  const isW = ch => !!ch && WORDCH.test(ch) && !NOSPACE.test(ch);
+  const trim = /[\s\p{P}]/u;
+  while (s < e && trim.test(T[s]) && !/['’]/.test(T[s])) s++;
+  while (e > s && trim.test(T[e-1]) && !/['’]/.test(T[e-1])) e--;
+  while (s < e && /['’\s]/.test(T[s])) s++;
+  while (e > s && /['’\s]/.test(T[e-1])) e--;
   if (e <= s) return [s, s];
   while (s > 0 && isW(T[s-1]) && isW(T[s])) s--;
   while (e < T.length && isW(T[e]) && isW(T[e-1])) e++;
+  if (SEGMENTER && (NOSPACE.test(T[s] || '') || NOSPACE.test(T[e-1] || ''))){
+    const a = Math.max(0, s - 40), b = Math.min(T.length, e + 40);
+    for (const g of SEGMENTER.segment(T.slice(a, b))){
+      const gs = a + g.index, ge = gs + g.segment.length;
+      if (!g.isWordLike || !NOSPACE.test(g.segment)) continue;
+      if (gs < s && s < ge && gs >= a + (a > 0 ? 1 : 0)) s = gs;
+      if (gs < e && e < ge && ge <= b - (b < T.length ? 1 : 0)) e = ge;
+    }
+  }
   return [s, e];
 }
 
