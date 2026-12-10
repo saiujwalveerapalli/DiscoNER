@@ -1,60 +1,85 @@
-"""Dictionary baseline NER model for CADEC (for demonstrating DiscoNER's batch evaluation).
+"""Dictionary baseline for CADEC, scored exactly like the trained W2NER model.
+
+Same 70/15/15 split (backend/w2ner.split_posts, seed 42) and same scoring
+(backend/w2ner.score: strict, fragments, discontinuous, per type) as
+training/train_cadec_model.ipynb, so the two models can be compared directly.
 
 Train: collect every continuous gold entity string (lower-cased) and its most frequent
-type from the training posts. Predict: on each test post, mark the longest matching
-dictionary phrase at word boundaries, left to right. The model can only produce
+type from the TRAINING posts. Predict: on each test post, mark the longest matching
+dictionary phrase at word boundaries, left to right. The baseline can only produce
 continuous entities, so its discontinuous recall is 0 by design.
 
-Usage: python3 baseline_model.py /path/to/cadec  /path/to/output
-Writes output/pred/*.ann (model predictions) and output/gold/*.ann (gold for the same posts).
+Usage: python3 baseline_model.py /path/to/cadec [/path/to/output]
+  cadec folder contains text/ and original/.
+  Prints the test scores and writes baseline_scores.json. With an output folder it also
+  writes output/pred/*.ann and output/gold/*.ann, which can be opened in DiscoNER's
+  "Batch evaluate" dialog.
 """
-import collections, hashlib, os, re, shutil, sys
+import collections
+import json
+import os
+import re
+import sys
+from pathlib import Path
 
-cadec, out = sys.argv[1], sys.argv[2]
-text_dir, ann_dir = os.path.join(cadec, 'text'), os.path.join(cadec, 'original')
-docs = sorted(f[:-4] for f in os.listdir(text_dir) if f.endswith('.txt'))
-# deterministic 50/50 split by name hash
-is_test = lambda d: int(hashlib.md5(d.encode()).hexdigest(), 16) % 2 == 0
-train = [d for d in docs if not is_test(d)]; test = [d for d in docs if is_test(d)]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from backend import w2ner  # noqa: E402
 
-def read_ann(d):
-    ents = []
-    for line in open(os.path.join(ann_dir, d + '.ann'), encoding='utf-8'):
-        cols = line.rstrip('\n').split('\t')
-        if not re.fullmatch(r'T\d+', cols[0]) or len(cols) < 2: continue
-        typ, rest = cols[1].split(' ', 1)
-        spans = [tuple(map(int, p.split())) for p in rest.split(';')]
-        ents.append((typ, spans))
-    return ents
+TYPES = ['ADR', 'Drug', 'Disease', 'Symptom', 'Finding']
+cadec = sys.argv[1]
+out = sys.argv[2] if len(sys.argv) > 2 else None
+
+posts = w2ner.load_brat_folder(cadec)
+train, val, test = w2ner.split_posts(posts, seed=42)
 
 lex = collections.defaultdict(collections.Counter)
-for d in train:
-    text = open(os.path.join(text_dir, d + '.txt'), encoding='utf-8').read()
-    for typ, spans in read_ann(d):
-        if len(spans) == 1:
-            s, e = spans[0]
-            phrase = re.sub(r'\s+', ' ', text[s:e].lower()).strip()
-            if len(phrase) >= 3: lex[phrase][typ] += 1
-lexicon = {p: c.most_common(1)[0][0] for p, c in lex.items()}
-maxw = max(len(p.split()) for p in lexicon)
+for p in train:
+    for e in p['entities']:
+        if len(e['spans']) == 1:
+            s, t = e['spans'][0]
+            phrase = re.sub(r'\s+', ' ', p['text'][s:t].lower()).strip()
+            if len(phrase) >= 3:
+                lex[phrase][e['type']] += 1
+lexicon = {ph: c.most_common(1)[0][0] for ph, c in lex.items()}
+maxw = max(len(ph.split()) for ph in lexicon)
 
-os.makedirs(os.path.join(out, 'pred'), exist_ok=True); os.makedirs(os.path.join(out, 'gold'), exist_ok=True)
-n_pred = 0
-for d in test:
-    text = open(os.path.join(text_dir, d + '.txt'), encoding='utf-8').read()
+
+def predict(text):
     words = [(m.start(), m.end()) for m in re.finditer(r"[A-Za-z0-9][A-Za-z0-9'\-]*", text)]
-    lines, i, k = [], 0, 1
+    ents, i = [], 0
     while i < len(words):
         hit = None
         for n in range(min(maxw, len(words) - i), 0, -1):
             s, e = words[i][0], words[i + n - 1][1]
-            phrase = re.sub(r'\s+', ' ', text[s:e].lower())
-            if phrase in lexicon: hit = (n, s, e, lexicon[phrase]); break
+            if re.sub(r'\s+', ' ', text[s:e].lower()) in lexicon:
+                hit = (n, s, e)
+                break
         if hit:
-            n, s, e, typ = hit
-            lines.append(f'T{k}\t{typ} {s} {e}\t{text[s:e]}'); k += 1; i += n
-        else: i += 1
-    n_pred += len(lines)
-    open(os.path.join(out, 'pred', d + '.ann'), 'w', encoding='utf-8').write('\n'.join(lines) + ('\n' if lines else ''))
-    shutil.copy(os.path.join(ann_dir, d + '.ann'), os.path.join(out, 'gold', d + '.ann'))
-print(f'train posts {len(train)}, test posts {len(test)}, lexicon {len(lexicon)} phrases, predicted {n_pred} entities')
+            n, s, e = hit
+            ents.append({'type': lexicon[re.sub(r'\s+', ' ', text[s:e].lower())], 'spans': [[s, e]]})
+            i += n
+        else:
+            i += 1
+    return ents
+
+
+def to_ann(ents, text):
+    return ''.join(f"T{k}\t{e['type']} {';'.join(f'{s} {t}' for s, t in e['spans'])}\t"
+                   f"{' '.join(text[s:t] for s, t in e['spans'])}\n" for k, e in enumerate(ents, 1))
+
+
+triples = []
+for p in test:
+    pred = predict(p['text'])
+    triples.append((pred, p['entities'], p['text']))
+    if out:
+        for sub, ents in (('pred', pred), ('gold', p['entities'])):
+            os.makedirs(os.path.join(out, sub), exist_ok=True)
+            Path(out, sub, p['name'] + '.ann').write_text(to_ann(ents, p['text']), encoding='utf-8')
+
+scores = w2ner.score(triples, TYPES)
+print(f'split: train {len(train)}, validation {len(val)}, test {len(test)} posts; lexicon {len(lexicon)} phrases')
+print(f"{'metric':<15}{'P':>7}{'R':>7}{'F1':>7}{'gold':>7}{'pred':>7}")
+for k, v in scores.items():
+    print(f"{k:<15}{100*v['p']:>7.1f}{100*v['r']:>7.1f}{100*v['f1']:>7.1f}{v['gold']:>7}{v['pred']:>7}")
+json.dump({'split': [len(train), len(val), len(test)], 'test': scores}, open('baseline_scores.json', 'w'), indent=1)

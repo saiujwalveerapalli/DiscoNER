@@ -1,0 +1,3 @@
+# needed only to run the model trained on CADEC (training/train_cadec_model.ipynb)
+torch>=2.1
+transformers>=4.40

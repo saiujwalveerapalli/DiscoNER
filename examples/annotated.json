@@ -1,0 +1,29 @@
+{
+ "text": "Patient reports productive cough with white or bloody sputum. After two weeks of Lipitor she had severe pain in her legs and arms, and her left knee was stiff and swollen.",
+ "entities": [
+  {
+   "id": "T1",
+   "type": "Symptom",
+   "spans": [
+    [
+     27,
+     32
+    ],
+    [
+     38,
+     43
+    ],
+    [
+     54,
+     60
+    ]
+   ]
+  },
+  {
+   "id": "T2",
+   "type": "Drug",
+   "start": 81,
+   "end": 88
+  }
+ ]
+}

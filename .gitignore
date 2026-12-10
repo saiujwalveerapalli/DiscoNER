@@ -3,3 +3,11 @@ samples/
 .venv/
 disconer.db*
 DiscoNER_demo.mp4
+data/
+samples/
+client_secret*.json
+*service-account*.json
+drive_token.json
+__pycache__/
+.pytest_cache/
+.DS_Store

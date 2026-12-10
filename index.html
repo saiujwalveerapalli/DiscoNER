@@ -6,13 +6,13 @@
 <title>DiscoNER: discontinuous entity annotator</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=Noto+Serif+Devanagari:wght@400;600&family=Noto+Serif+SC:wght@400;600&display=swap" rel="stylesheet">
 <style>
 :root{
   --bg:#eef1f5; --panel:#ffffff; --ink:#1c2230; --muted:#596377; --rule:#d7dce5;
   --accent:#2b59c3; --accent-ink:#ffffff; --soft:#f5f7fa;
   --ui:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
-  --read:"Source Serif 4",Georgia,"Times New Roman",serif;
+  --read:"Source Serif 4","Noto Serif Devanagari","Noto Serif SC",Georgia,"Times New Roman",serif;
   color-scheme:light;
 }
 @media (prefers-color-scheme:dark){
@@ -23,6 +23,7 @@
   }
 }
 *{box-sizing:border-box}
+[hidden]{display:none !important}
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--ui);font-size:15px}
 button{font:inherit;color:inherit;cursor:pointer}
 button:focus-visible,input:focus-visible,label:focus-within{outline:2px solid var(--accent);outline-offset:2px}
@@ -128,35 +129,133 @@ aside{display:flex;flex-direction:column;gap:1rem}
 .batch-box .scroll th{position:sticky;top:0;background:var(--panel)}
 @media (max-width:640px){.batch-pick{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){#toast{transition:none}}
+
+/* ---------- server mode: library of documents stored in the database ---------- */
+.server-only{display:none}
+body.server .server-only{display:inline-flex}
+body.server .local-only{display:none}
+main.server{grid-template-columns:290px minmax(0,1fr) 320px;max-width:1640px}
+@media (max-width:1250px){main.server{grid-template-columns:minmax(0,1fr) 300px} main.server #library{grid-column:1 / -1}}
+@media (max-width:900px){main.server{grid-template-columns:1fr}}
+#library .panel{display:flex;flex-direction:column;gap:.55rem}
+#library h2{margin:0}
+.row{display:flex;gap:.4rem;align-items:center}
+.row > select,.row > input{flex:1;min-width:0}
+#library select,#library input[type=search],#library input[type=text]{border:1px solid var(--rule);background:var(--soft);color:var(--ink);border-radius:6px;padding:.35rem .5rem;font:inherit;font-size:.88rem}
+.drop{display:block;border:1.5px dashed var(--rule);border-radius:8px;padding:.75rem;text-align:center;font-size:.88rem;color:var(--muted);cursor:pointer;line-height:1.45}
+.drop u{color:var(--accent)}
+.drop.over,.drop:hover{border-color:var(--accent);background:var(--soft)}
+.drop.busy{opacity:.6;pointer-events:none}
+.chk{font-size:.84rem;color:var(--muted);display:flex;gap:.4rem;align-items:center}
+.doc-list{list-style:none;margin:0;padding:0;max-height:52vh;overflow:auto;border-top:1px solid var(--rule)}
+.doc-list li{display:flex;align-items:center;border-bottom:1px solid var(--rule)}
+.doc-item{flex:1;min-width:0;display:grid;grid-template-columns:auto 1fr;column-gap:.5rem;text-align:left;border:none;background:none;padding:.45rem .3rem;border-radius:4px}
+.doc-item:hover{background:var(--soft)}
+.doc-item.on{background:var(--soft);box-shadow:inset 3px 0 0 var(--accent)}
+.doc-item .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.88rem}
+.doc-item .meta{grid-column:2;font-size:.75rem;color:var(--muted)}
+.dot{width:.55rem;height:.55rem;border-radius:50%;align-self:center;background:var(--rule)}
+.dot.in_progress{background:#d9900b}
+.dot.done{background:#12937f}
+.doc-list .x.arm{color:#c23b3b;font-size:.75rem;font-weight:600}
+.pager{display:flex;align-items:center;justify-content:space-between;font-size:.82rem;color:var(--muted)}
+.pager button{border:1px solid var(--rule);background:var(--panel);border-radius:6px;padding:.1rem .55rem}
+.pager button:disabled{opacity:.35;cursor:default}
+.lib-foot{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;font-size:.8rem;color:var(--muted)}
+#saveState{font-size:.82rem;color:var(--muted);align-items:center;gap:.35rem}
+#saveState.warn{color:#c23b3b}
+/* tables and images inside documents */
+.dtab{border-collapse:collapse;margin:.3rem 0;white-space:normal;line-height:2.5;font-size:.97em}
+.dtab td{border:1px solid var(--rule);padding:0 .6rem;vertical-align:top}
+.dtab tr:first-child td{background:var(--soft)}
+.dfig{display:block;margin:.4rem 0 .2rem;white-space:normal}
+.dfig img{display:block;max-width:100%;max-height:340px;border:1px solid var(--rule);border-radius:4px;margin-bottom:.1rem}
+.dfig figcaption{font-size:.95em;color:var(--muted)}
+.noimg{display:inline-block;padding:.6rem 1rem;border:1px dashed var(--rule);border-radius:4px;color:var(--muted);font-family:var(--ui);font-size:.8rem}
+/* focus on the selected entity, numbered fragments, model suggestions */
+#doc.focus .seg.ann:not(.cur){opacity:.5}
+#doc.focus .chip:not(.on){opacity:.5}
+.seg[data-fn]::before{content:attr(data-fn);display:inline-block;font:600 .62rem/1 var(--ui);color:#fff;background:var(--fc);border-radius:999px;padding:.12rem .3rem;margin-right:.15rem;vertical-align:.45em}
+.seg.nl{display:none}
+.seg.ghost{outline:1.5px dashed var(--gc);outline-offset:1px;border-radius:2px;cursor:pointer}
+.fnum{display:inline-block;font:600 .65rem/1 var(--ui);color:#fff;background:var(--fc);border-radius:999px;padding:.12rem .32rem;vertical-align:.15em}
+.nudge{display:inline-flex;flex:none}
+.nudge button{border:1px solid var(--rule);background:var(--panel);color:var(--muted);font-size:.72rem;line-height:1;padding:.18rem .22rem;margin:0 1px;border-radius:4px}
+.nudge button:hover{color:var(--ink);border-color:var(--muted)}
+.type-row .sw{border:none;padding:0;cursor:pointer}
+.type-row.off .sw{background:transparent;box-shadow:inset 0 0 0 2px var(--c)}
+.type-row.off .tname{color:var(--muted);text-decoration:line-through}
+.tname{border:none;background:none;padding:0;text-align:left}
+.tname:hover{text-decoration:underline dotted}
+.desc{font-size:.78rem;color:var(--muted);margin:-.1rem 0 .2rem 1.3rem;line-height:1.35}
+.desc-row input{width:100%;border:1px solid var(--rule);background:var(--soft);color:var(--ink);border-radius:6px;padding:.3rem .45rem;font:inherit;font-size:.82rem;margin:0 0 .3rem}
+.server-block{display:none}
+body.server .server-block{display:block}
+#modelPanel .row{margin:.45rem 0}
+#modelPanel select{flex:1;min-width:0;border:1px solid var(--rule);background:var(--soft);color:var(--ink);border-radius:6px;padding:.3rem .45rem;font:inherit;font-size:.85rem}
+#modelPanel .lbl{font-size:.82rem;color:var(--muted)}
+.progress{height:4px;background:var(--soft);border-radius:99px;overflow:hidden;margin:.4rem 0}
+.progress > i{display:block;height:100%;background:var(--accent);width:0;transition:width .2s}
+.cmp-list{list-style:none;margin:.2rem 0 .4rem;padding:0;max-height:180px;overflow:auto;font-size:.86rem}
+.cmp-list li{display:flex;gap:.4rem;align-items:center;padding:.2rem 0;border-bottom:1px solid var(--rule)}
+.cmp-list .t{font-family:var(--read);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.cmp-list .k{font-size:.72rem;color:#fff;background:var(--c);border-radius:4px;padding:.05rem .3rem;flex:none}
+.cmp-list button.add{border:1px solid var(--rule);background:var(--panel);border-radius:5px;font-size:.78rem;padding:.1rem .4rem}
+#saveState::before{content:"";width:.5rem;height:.5rem;border-radius:50%;background:currentColor;opacity:.7}
 </style>
 </head>
 <body>
 <header>
   <h1>DiscoNER<span>discontinuous entity annotator</span></h1>
   <div class="tools">
-    <label class="btn primary" tabindex="0" title="Open a .txt, .html, .md or .json file, or a CADEC .txt + .ann pair (select both)">Open file<input id="file" type="file" accept=".txt,.text,.html,.htm,.md,.markdown,.json,.ann" multiple hidden></label>
-    <label class="btn" tabindex="0" id="folderBtn" title="Open a whole folder of documents (e.g. CADEC: text + original) into the document database">Open folder<input id="folderIn" type="file" webkitdirectory multiple hidden></label>
-    <button class="btn" id="driveBtn" title="Open files from Google Drive (text, HTML, JSON, .ann, or a Google Doc)">Google Drive</button>
-    <button class="btn" id="example">Load example</button>
+    <label class="btn primary local-only" id="openLbl" tabindex="0" title="Open a .txt, .html, .md or .json file, or a CADEC .txt + .ann pair (select both)">Open file<input id="file" type="file" accept=".txt,.text,.html,.htm,.md,.markdown,.json,.ann" multiple hidden></label>
+    <label class="btn local-only" tabindex="0" id="folderBtn" title="Open a whole folder of documents (e.g. CADEC: text + original) into the document database in this browser">Open folder<input id="folderIn" type="file" webkitdirectory multiple hidden></label>
+    <button class="btn local-only" id="driveBtn" title="Open files from Google Drive (text, HTML, JSON, .ann, or a Google Doc)">Google Drive</button>
+    <button class="btn local-only" id="example">Load example</button>
+    <button class="btn server-only" id="doneBtn" title="Mark this document as finished">Mark as done</button>
     <button class="btn" id="undo" title="Undo (Ctrl+Z)">Undo</button>
     <button class="btn" id="redo" title="Redo (Ctrl+Y)">Redo</button>
     <button class="btn" id="download">Download JSON</button>
     <button class="btn" id="downloadAnn" title="Download in BRAT .ann format (same format as CADEC)">Download .ann</button>
     <button class="btn" id="downloadHtml" title="Download an annotated web page (colors, labels and arcs) that opens in any browser and can be reopened here">Download HTML</button>
-    <label class="btn" tabindex="0" id="goldBtn" title="Score the current annotations against a gold-standard .ann or .json file">Compare with gold<input id="goldFile" type="file" accept=".ann,.json" hidden></label>
+    <label class="btn" tabindex="0" id="goldBtn" title="Optional: score the current annotations against a reference .ann or .json file (e.g. another annotator, or CADEC's expert annotations)">Evaluate vs. reference<input id="goldFile" type="file" accept=".ann,.json" hidden></label>
     <button class="btn" id="batchBtn" title="Score a whole folder of predicted annotations (e.g. from an NER model) against a folder of gold annotations">Batch evaluate</button>
   </div>
   <span class="file-name" id="fname"></span>
+  <span class="server-only" id="saveState" role="status" aria-live="polite"></span>
 </header>
 
 <main>
+  <aside id="library" hidden aria-label="Document library">
+    <div class="panel">
+      <h2>Library <small id="libStats"></small></h2>
+      <div class="row" id="colRow">
+        <select id="colSel" aria-label="Collection"></select>
+        <button class="btn" id="newCol" title="New collection">New</button>
+      </div>
+      <div class="row" id="newColRow" hidden>
+        <input type="text" id="newColName" placeholder="Collection name" aria-label="New collection name" maxlength="200">
+        <button class="btn" id="newColOk">Create</button>
+      </div>
+      <label class="drop" id="drop" tabindex="0"><span id="dropMsg">Drop files here or <u>choose files</u><br><small>PDF · HTML · Word · TXT · JSON · BRAT .txt+.ann · ZIP<br>any language: English, Italiano, हिन्दी, 中文…</small></span>
+        <input id="upFile" type="file" multiple hidden accept=".txt,.pdf,.html,.htm,.docx,.json,.ann,.zip"></label>
+      <div class="row">
+        <input type="search" id="libQ" placeholder="Search by name" aria-label="Search documents by name">
+        <select id="libStatus" aria-label="Filter by status"><option value="">All</option><option value="new">New</option><option value="in_progress">In progress</option><option value="done">Done</option></select>
+      </div>
+      <label class="chk"><input type="checkbox" id="libDisc"> Only with discontinuous entities</label>
+      <ul class="doc-list" id="docList"></ul>
+      <div class="pager"><button id="prevPg" aria-label="Previous page">‹</button><span id="pgInfo"></span><button id="nextPg" aria-label="Next page">›</button></div>
+      <div class="lib-foot"><button class="btn" id="exportCol" title="Download all documents of this collection as JSON (zip)">Export collection</button><span id="driveInfo"></span></div>
+    </div>
+  </aside>
   <section id="docwrap" aria-label="Document">
     <div id="pager" hidden><button class="btn" id="pagePrev" aria-label="Previous page">◀</button><span id="pageInfo" class="hint"></span><button class="btn" id="pageNext" aria-label="Next page">▶</button></div>
     <div id="doc"></div>
     <svg id="arcs" aria-hidden="true"></svg>
   </section>
   <aside>
-    <div class="panel" id="wsPanel" hidden>
+    <div class="panel local-only" id="wsPanel" hidden>
       <h2>Documents <small id="wsCount"></small></h2>
       <div class="ws-tools">
         <button class="btn" id="wsPrev" aria-label="Previous document">◀</button>
@@ -169,6 +268,17 @@ aside{display:flex;flex-direction:column;gap:1rem}
         <button class="btn" id="wsClear">Close workspace</button>
       </div>
       <p class="hint" id="wsStatus"></p>
+    </div>
+    <div class="panel server-block" id="modelPanel">
+      <h2>Model <small id="modelInfo"></small></h2>
+      <p class="hint" id="modelHint">A model annotates the document too: add its suggestions with one click, and check where you and the model disagree.</p>
+      <div class="row"><span class="lbl">Model</span>
+        <select id="modelSel" aria-label="Model"></select></div>
+      <div class="row" id="exRow"><span class="lbl">Examples</span>
+        <select id="exSel" aria-label="Annotated examples given to the model" title="Annotated examples shown to the model in its prompt (few-shot)"></select></div>
+      <div class="row"><button class="btn primary" id="runModel">Run model</button><button class="btn" id="runCol" title="Run the model on every document of this collection, in the background">Whole collection</button></div>
+      <div class="progress" id="modelProg" hidden><i></i></div>
+      <div id="cmp"></div>
     </div>
     <div class="panel" id="evalPanel" hidden></div>
     <div class="panel" id="selPanel"></div>
@@ -231,7 +341,16 @@ const DEFAULT_TYPES = [
 ];
 const PALETTE = ['#d64545','#2f6fde','#8a4fd8','#d9900b','#12937f','#c2418f','#5a8f29','#b8662a'];
 
-let state = {text:'', types:[], entities:[], nextId:1, fileName:''};
+let state = {text:'', types:[], entities:[], nextId:1, fileName:'', layout:[]};
+let hiddenTypes = new Set();
+/* Language-model predictions for the open document (server mode). ghosts() are the model's
+   entities that the user has not annotated: drawn with a dashed outline when show is on. */
+let model = {pred:null, show:true, available:false, res:null,
+  ghosts(){
+    if (!this.pred || !this.show) return [];
+    const mine = new Set(state.entities.map(strictKey));
+    return this.pred.filter(m => !mine.has(strictKey(m)) && !hiddenTypes.has(m.type)).map(m => ({...m, key:m.id}));
+  }};
 let selectedId = null, hoverId = null, pending = null;
 let undoStack = [], redoStack = [], segEls = [], loadedAt = Date.now();
 const $ = s => document.querySelector(s);
@@ -252,16 +371,67 @@ function normSpans(sp){
 }
 function getEnt(id){ return state.entities.find(e => e.id === id); }
 
+/* Offsets in files and on the server count Unicode code points (as Python and BRAT do).
+   JavaScript strings count UTF-16 units; the two differ only for characters outside the
+   Basic Multilingual Plane, such as emoji, so the conversion is skipped for most texts. */
+let cpCache = {text:null};
+function cpMaps(text){
+  if (cpCache.text === text) return cpCache;
+  const m = {text, astral:/[\uD800-\uDBFF][\uDC00-\uDFFF]/.test(text)};
+  if (m.astral){
+    m.u2c = new Int32Array(text.length + 1); m.c2u = [];
+    let c = 0;
+    for (let u = 0; u < text.length; u++){
+      m.u2c[u] = c; m.c2u[c] = u;
+      const h = text.charCodeAt(u);
+      if (h >= 0xD800 && h <= 0xDBFF && u + 1 < text.length){ u++; m.u2c[u] = c; }
+      c++;
+    }
+    m.u2c[text.length] = c; m.c2u[c] = text.length; m.cpLen = c;
+  } else m.cpLen = text.length;
+  return (cpCache = m);
+}
+function spansToU16(text, spans){ const m = cpMaps(text); return m.astral ? spans.map(([s,e]) => [m.c2u[s], m.c2u[e]]) : spans.map(([s,e]) => [s,e]); }
+function spansToCp(text, spans){ const m = cpMaps(text); return m.astral ? spans.map(([s,e]) => [m.u2c[s], m.u2c[e]]) : spans.map(([s,e]) => [s,e]); }
+function layoutConv(text, layout, conv){
+  return (layout || []).map(b => {
+    const [[s,e]] = conv(text, [[b.start, b.end]]);
+    const o = {...b, start:s, end:e};
+    if (b.rows) o.rows = b.rows.map(r => conv(text, r));
+    return o;
+  });
+}
+function validLayout(layout, text){        // tables and images, offsets in code points
+  const n = cpMaps(text).cpLen, ok = [];
+  for (const b of Array.isArray(layout) ? layout : []){
+    if (!b || !(b.start >= 0 && b.end >= b.start && b.end <= n)) continue;
+    if (b.type === 'table' && Array.isArray(b.rows) && b.rows.every(r => Array.isArray(r) && r.every(c => Array.isArray(c) && c[0] >= b.start && c[1] >= c[0] && c[1] <= b.end))) ok.push(b);
+    else if (b.type === 'image') ok.push(b);
+  }
+  return ok;
+}
+
+/* Words in any script: letters, combining marks (Hindi vowel signs) and digits. Chinese and
+   Japanese have no spaces, so there every character is a word of its own. */
+const isCJK = ch => /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(ch || '');
+const isWordCh = ch => /[\p{L}\p{M}\p{N}'’\-]/u.test(ch || '') && !isCJK(ch);
+const TRIM_RE = /[\s.,;:!?()"“”。，、；：！？（）「」『』《》【】।॥…·]/u;
+function detectLang(text){
+  const sample = text.slice(0, 3000);
+  const han = (sample.match(/\p{Script=Han}/gu) || []).length, dev = (sample.match(/\p{Script=Devanagari}/gu) || []).length;
+  return han > 20 ? 'zh' : dev > 20 ? 'hi' : '';
+}
+
 function snapshot(){ return JSON.stringify({types:state.types, entities:state.entities, nextId:state.nextId}); }
-function commit(){ undoStack.push(snapshot()); if (undoStack.length > 300) undoStack.shift(); redoStack = []; }
+function commit(){ undoStack.push(snapshot()); if (undoStack.length > 300) undoStack.shift(); redoStack = []; markDirty(); }
 function restore(s){
   const o = JSON.parse(s);
   state.types = o.types; state.entities = o.entities; state.nextId = o.nextId;
   if (!getEnt(selectedId)) selectedId = null;
   render();
 }
-function undo(){ if (!undoStack.length) return; redoStack.push(snapshot()); restore(undoStack.pop()); toast('Undone'); }
-function redo(){ if (!redoStack.length) return; undoStack.push(snapshot()); restore(redoStack.pop()); toast('Redone'); }
+function undo(){ if (!undoStack.length) return; redoStack.push(snapshot()); restore(undoStack.pop()); markDirty(); toast('Undone'); }
+function redo(){ if (!redoStack.length) return; undoStack.push(snapshot()); restore(redoStack.pop()); markDirty(); toast('Redone'); }
 
 function createEntity(type, span){
   commit();
@@ -273,6 +443,38 @@ function addFragment(id, span){
   const e = getEnt(id); if (!e) return;
   commit(); e.spans = normSpans([...e.spans, span]);
   render(); toast(`Added a fragment to ${id}`);
+}
+/* Move one edge of a fragment by a word (by a character in Chinese/Japanese). */
+function stepLeft(p){
+  const T = state.text;
+  while (p > 0 && /\s/.test(T[p-1])) p--;
+  if (p > 0 && (isCJK(T[p-1]) || !isWordCh(T[p-1]))) return p - 1;
+  while (p > 0 && isWordCh(T[p-1])) p--;
+  return p;
+}
+function stepRight(p){
+  const T = state.text;
+  while (p < T.length && /\s/.test(T[p])) p++;
+  if (p < T.length && (isCJK(T[p]) || !isWordCh(T[p]))) return p + 1;
+  while (p < T.length && isWordCh(T[p])) p++;
+  return p;
+}
+function nudge(id, idx, side, dir){
+  const e = getEnt(id); if (!e) return;
+  const spans = sortSpans(e.spans);
+  let [s, t] = spans[idx];
+  const T = state.text;
+  if (side === 'start'){
+    s = dir < 0 ? stepLeft(s) : stepRight(s);
+    while (dir > 0 && s < t && /\s/.test(T[s])) s++;
+  } else {
+    t = dir > 0 ? stepRight(t) : stepLeft(t);
+    while (dir < 0 && t > s && /\s/.test(T[t-1])) t--;
+  }
+  if (t <= s) return toast('A fragment needs at least one word: use ✕ to remove it');
+  if (s === spans[idx][0] && t === spans[idx][1]) return;
+  commit(); spans[idx] = [s, t]; e.spans = normSpans(spans);
+  render(); toast(`${id}: “${state.text.slice(s, t)}”`);
 }
 function removeFragment(id, idx){
   const e = getEnt(id); if (!e) return;
@@ -301,14 +503,16 @@ function removeType(name){
 }
 
 /* ---------- loading and saving ---------- */
-function loadDoc(text, entities, types, fileName){
-  if (state && state.docId) flushSave();
-  state = {text, types, entities, nextId:1, fileName, docId:null};
+function loadDoc(text, entities, types, fileName, layout){
+  if (state && state.docId) wsFlush();
+  state = {text, types, entities, nextId:1, fileName, layout: layout || [], docId:null};
   const nums = entities.map(e => parseInt(String(e.id).replace(/\D/g,''),10)).filter(n => !isNaN(n));
   state.nextId = (nums.length ? Math.max(...nums) : 0) + 1;
   selectedId = null; hoverId = null; undoStack = []; redoStack = [];
   loadedAt = Date.now(); $('#evalPanel').hidden = true;
   page = 0; computePages();
+  $('#doc').lang = detectLang(text);
+  if (typeof model !== 'undefined') model.pred = null;
   render();
 }
 
@@ -345,7 +549,7 @@ function parseJSONDoc(obj){
   if (Array.isArray(obj.entity_types)){
     types = obj.entity_types.map((t,i) => typeof t === 'string'
       ? {name:t, color:PALETTE[i % PALETTE.length]}
-      : {name:t.name, color:/^#[0-9a-f]{6}$/i.test(t.color||'') ? t.color : PALETTE[i % PALETTE.length]});
+      : {name:t.name, color:/^#[0-9a-f]{6}$/i.test(t.color||'') ? t.color : PALETTE[i % PALETTE.length], ...(t.description ? {description:String(t.description)} : {})});
   } else types = DEFAULT_TYPES.map(t => ({...t}));
   const raw = obj.entities || obj.annotations || [];
   const entities = []; let skipped = 0, auto = 1;
@@ -355,27 +559,28 @@ function parseJSONDoc(obj){
     let spans = r.spans || r.offsets || (r.start != null ? [[r.start, r.end]] : null);
     if (!type || !Array.isArray(spans)){ skipped++; continue; }
     spans = spans.map(s => Array.isArray(s) ? [Number(s[0]), Number(s[1])] : [Number(s.start), Number(s.end)]);
-    spans = spans.length ? spansIn(text, spans, cmap) : null;
-    if (!spans){ skipped++; continue; }
+    if (!spans.length || spans.some(([s,e]) => !(s >= 0 && e > s && e <= cpMaps(text).cpLen))){ skipped++; continue; }
     if (!types.some(t => t.name === type)) types.push({name:type, color:PALETTE[types.length % PALETTE.length]});
-    entities.push({id: r.id ? String(r.id) : 'T' + (auto++), type, spans:normSpans(spans), ...(r.note ? {note:String(r.note)} : {})});
+    entities.push({id: r.id ? String(r.id) : 'T' + (auto++), type, spans:normSpans(spansToU16(text, spans)), ...(r.note ? {note:String(r.note)} : {})});
   }
   const ids = new Set();
   entities.forEach((e,i) => { if (ids.has(e.id)) e.id = e.id + '_' + i; ids.add(e.id); });
-  return {text, entities, types, skipped};
+  const layout = layoutConv(text, validLayout(obj.layout, text), spansToU16);
+  return {text, entities, types, skipped, layout};
 }
 
 function exportJSON(){
-  const umap = unitToCpMap(state.text);
-  return {
+  const out = {
     text: state.text,
     entity_types: state.types,
     entities: state.entities.map(e => {
       const spans = sortSpans(e.spans);
-      return {id:e.id, type:e.type, spans: spansOut(spans, umap), fragments: spans.map(([s,t]) => state.text.slice(s,t)),
+      return {id:e.id, type:e.type, spans: spansToCp(state.text, spans), fragments: spans.map(([s,t]) => state.text.slice(s,t)),
               text: entText(e), discontinuous: spans.length > 1, ...(e.note ? {note:e.note} : {})};
     })
   };
+  if (state.layout && state.layout.length) out.layout = layoutConv(state.text, state.layout, spansToCp);
+  return out;
 }
 
 /* BRAT standoff format, used by CADEC:
@@ -393,8 +598,9 @@ function parseBrat(text, ann){
     if (/^T\d+$/.test(cols[0]) && cols.length >= 2){
       const info = cols[1].trim(), sp = info.indexOf(' ');
       const type = info.slice(0, sp);
-      const spans = spansIn(text, info.slice(sp + 1).split(';').map(p => p.trim().split(/\s+/).map(Number)), cmap);
-      if (!type || !spans){ skipped++; continue; }
+      let spans = info.slice(sp + 1).split(';').map(p => p.trim().split(/\s+/).map(Number));
+      if (!type || spans.some(s => s.length !== 2 || !(s[0] >= 0 && s[1] > s[0] && s[1] <= cpMaps(text).cpLen))){ skipped++; continue; }
+      spans = spansToU16(text, spans);
       if (cols[2] != null){
         const want = cols[2].replace(/\s+/g,' ').trim();
         const got = spans.map(([s,e]) => text.slice(s,e)).join(' ').replace(/\s+/g,' ').trim();
@@ -416,7 +622,7 @@ function exportBrat(){
   [...state.entities].sort((a,b) => sortSpans(a.spans)[0][0] - sortSpans(b.spans)[0][0]).forEach((e,i) => {
     const spans = sortSpans(e.spans);
     const frag = spans.map(([s,t]) => state.text.slice(s,t).replace(/\s+/g,' ')).join(' ');
-    lines.push(`${e.id}\t${e.type} ${spansOut(spans, umap).map(([s,t]) => s + ' ' + t).join(';')}\t${frag}`);
+    lines.push(`${e.id}\t${e.type} ${spansToCp(state.text, spans).map(([s,t]) => s + ' ' + t).join(';')}\t${frag}`);
     if (e.note) lines.push(`#${i+1}\tAnnotatorNotes ${e.id}\t${e.note}`);
   });
   return lines.join('\n') + '\n';
@@ -507,7 +713,7 @@ async function openFiles(files){
   try {
     if (json){
       const d = parseJSONDoc(JSON.parse(await json.text()));
-      loadDoc(d.text, d.entities, d.types, json.name);
+      loadDoc(d.text, d.entities, d.types, json.name, d.layout);
       toast(`Loaded ${d.entities.length} entities` + (d.skipped ? `, skipped ${d.skipped} invalid` : ''));
     } else if (txt && ann){
       const d = parseBrat(await txt.text(), await ann.text());
@@ -757,9 +963,8 @@ $('#driveHelp').addEventListener('click', ev => { if (ev.target.id === 'driveHel
 /* ---------- document database (workspace) ----------
    A folder of documents is stored in a database and loaded one document at a
    time, asynchronously, so a large corpus never has to sit in memory at once.
-   Two interchangeable back ends with the same four calls:
-     browser: IndexedDB, built into every browser (used on the live site)
-     server:  server.py with SQLite (used when DiscoNER is opened from that server)
+   This is the browser-only version (IndexedDB, used on the live site); when DiscoNER is
+   served by the backend, the Library and its database take over.
    Documents are stored in the DiscoNER JSON format, offsets in code points. */
 const reqP = r => new Promise((ok, fail) => { r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error); });
 const txDone = t => new Promise((ok, fail) => { t.oncomplete = () => ok(); t.onerror = t.onabort = () => fail(t.error || new Error('Database write failed')); });
@@ -783,18 +988,6 @@ const browserStore = {
   },
   async clear(){ const db = await idb(), t = db.transaction(['docs','meta'], 'readwrite'); t.objectStore('docs').clear(); t.objectStore('meta').clear(); return txDone(t); }
 };
-async function api(path, opt){
-  const r = await fetch(path, opt);
-  if (!r.ok) throw new Error(`Server error ${r.status} on ${path}`);
-  return r.status === 204 ? null : r.json();
-}
-const serverStore = {
-  label: 'server database (SQLite, server.py)',
-  list: () => api('api/docs'),
-  get: id => api('api/docs/' + encodeURIComponent(id)),
-  putMany: docs => api('api/docs', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(docs)}),
-  clear: () => api('api/docs', {method:'DELETE'})
-};
 let store = browserStore, wsMeta = [], saveTimer = null, lastSaved = '';
 
 function docRecord(){
@@ -802,8 +995,8 @@ function docRecord(){
   return {id:state.docId, name:state.fileName, text:j.text, entity_types:j.entity_types,
           entities:j.entities.map(e => ({id:e.id, type:e.type, spans:e.spans, ...(e.note ? {note:e.note} : {})}))};
 }
-function scheduleSave(){ clearTimeout(saveTimer); saveTimer = setTimeout(flushSave, 400); }
-async function flushSave(){
+function wsSchedule(){ clearTimeout(saveTimer); saveTimer = setTimeout(wsFlush, 400); }
+async function wsFlush(){
   clearTimeout(saveTimer);
   if (!state.docId) return;
   const rec = docRecord(), js = JSON.stringify(rec);
@@ -816,7 +1009,7 @@ async function flushSave(){
   } catch (err){ $('#wsStatus').textContent = 'Could not save: ' + (err.message || err); }
 }
 async function openWsDoc(id){
-  await flushSave();
+  await wsFlush();
   const rec = await store.get(id);
   if (!rec) return toast('That document is no longer in the database');
   const d = parseJSONDoc(rec);
@@ -859,7 +1052,7 @@ async function importFolder(list){
     // CADEC has several .ann folders; prefer "original" (the entity annotations)
     if (!anns[k] || /(^|\/)original\//.test(path)) anns[k] = f;
   });
-  await flushSave();
+  await wsFlush();
   const status = $('#wsStatus'), t0 = performance.now();
   $('#wsPanel').hidden = false;
   let batch = [], done = 0, withAnn = 0, skippedEnt = 0, bad = [];
@@ -901,7 +1094,7 @@ $('#folderIn').addEventListener('change', ev => { const f = [...ev.target.files]
 $('#folderBtn').addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); $('#folderIn').click(); } });
 
 $('#wsExport').onclick = async () => {
-  await flushSave();
+  await wsFlush();
   const docs = [];
   for (const m of wsMeta) docs.push(await store.get(m.id));
   saveFile(JSON.stringify({format:'disconer-corpus', documents:docs}), 'disconer_corpus.json', 'application/json');
@@ -913,16 +1106,13 @@ $('#wsClear').onclick = async () => {
   clearTimeout(saveTimer); await store.clear(); wsMeta = []; state.docId = null; lastSaved = '';
   renderWorkspace(); toast('Workspace removed from the ' + store.label);
 };
-window.addEventListener('beforeunload', () => { flushSave(); });
+window.addEventListener('beforeunload', () => { wsFlush(); });
 
 (async function initStore(){
-  if (/^https?:$/.test(location.protocol)){
-    try {
-      const h = await fetch('api/health', {cache:'no-store'});
-      if (h.ok && (await h.json()).backend === 'sqlite') store = serverStore;
-    } catch (err){ /* no server: stay with the browser database */ }
-  }
+  // browser-only mode: the workspace lives in IndexedDB; with the server, the Library is used instead
   try {
+    const h = await fetch('api/health', {cache:'no-store'}).catch(() => null);
+    if (h && h.ok) return;
     wsMeta = (await store.list()).sort((a,b) => a.name.localeCompare(b.name, undefined, {numeric:true}));
     if (wsMeta.length) $('#wsStatus').textContent = `${wsMeta.length.toLocaleString()} documents in the ${store.label}. Click one to continue.`;
     renderWorkspace();
@@ -1019,7 +1209,7 @@ $('#batchRun').onclick = runBatch;
 $('#batchCsv').onclick = batchCsv;
 
 /* ---------- rendering ---------- */
-function render(){ renderDoc(); renderSelected(); renderTypes(); renderEntities(); renderHeader(); if (state.docId) scheduleSave(); }
+function render(){ renderDoc(); renderSelected(); renderTypes(); renderEntities(); renderHeader(); if (server.on) renderModel(); if (state.docId) wsSchedule(); }
 
 function renderHeader(){
   $('#undo').disabled = !undoStack.length;
@@ -1028,12 +1218,15 @@ function renderHeader(){
   $('#downloadAnn').disabled = !state.text;
   $('#downloadHtml').disabled = !state.text;
   $('#fname').textContent = state.fileName || '';
+  $('#doneBtn').disabled = !server.docId;
+  $('#doneBtn').textContent = server.status === 'done' ? 'Reopen' : 'Mark as done';
 }
 
+function visibleEnts(){ return state.entities.filter(e => !hiddenTypes.has(e.type)); }
 /* Each entity gets an underline lane so overlapping entities stack.
    Sweep over entities sorted by start; only entities still open can collide. */
-function lanes(){
-  const rs = state.entities.map(e => {
+function lanes(ents){
+  const rs = ents.map(e => {
     let a = Infinity, b = -Infinity;
     for (const [s,t] of e.spans){ if (s < a) a = s; if (t > b) b = t; }
     return {id:e.id, a, b};
@@ -1059,7 +1252,8 @@ function computePages(){
   const T = state.text || '';
   if (T.length <= PAGE_CHARS * 1.5){ pages = [[0, T.length]]; page = 0; return; }
   // extents of entities, to avoid cutting through one
-  const ext = state.entities.map(e => [Math.min(...e.spans.map(s => s[0])), Math.max(...e.spans.map(s => s[1]))]).sort((a,b) => a[0] - b[0]);
+  const ext = state.entities.map(e => [Math.min(...e.spans.map(s => s[0])), Math.max(...e.spans.map(s => s[1]))])
+    .concat((state.layout || []).map(l => [l.start, l.end])).sort((a,b) => a[0] - b[0]);
   const covered = x => { for (const [a,b] of ext){ if (a >= x) break; if (b > x) return true; } return false; };
   const out = []; let start = 0;
   while (T.length - start > PAGE_CHARS * 1.5){
@@ -1091,28 +1285,73 @@ function renderPager(){
   $('#pagePrev').disabled = page === 0; $('#pageNext').disabled = page === pages.length - 1;
 }
 
+/* Layout (tables and images) is drawn by opening and closing HTML elements at fixed
+   character offsets; text between table cells (tabs, line breaks) is not shown. */
+function layoutEvents(){
+  const open = {}, close = {}, gaps = [];
+  const push = (m, k, h) => (m[k] = m[k] || []).push(h);
+  for (const b of state.layout || []){
+    if (b.type === 'table'){
+      push(open, b.start, '<table class="dtab"><tbody>');
+      let prevEnd = b.start;
+      for (const row of b.rows){
+        if (!row.length) continue;
+        push(open, row[0][0], '<tr>');
+        for (const [cs, ce] of row){
+          if (cs > prevEnd) gaps.push([prevEnd, cs]);
+          if (ce === cs) push(open, cs, '<td></td>');
+          else { push(open, cs, '<td>'); push(close, ce, '</td>'); }
+          prevEnd = ce;
+        }
+        push(close, row[row.length - 1][1], '</tr>');
+      }
+      if (b.end > prevEnd) gaps.push([prevEnd, b.end]);
+      push(close, b.end, '</tbody></table>');
+    } else if (b.type === 'image'){
+      const src = b.asset && server.docId ? `api/documents/${server.docId}/assets/${encodeURIComponent(b.asset)}` : (b.url || '');
+      const img = src ? `<img src="${escAttr(src)}" alt="" loading="lazy">` : '<span class="noimg">image</span>';
+      push(open, b.start, `<figure class="dfig">${img}<figcaption>`);
+      push(close, b.end, '</figcaption></figure>');
+    }
+  }
+  return {open, close, gaps};
+}
+
 function renderDoc(){
-  const doc = $('#doc'), T = state.text, ents = state.entities;
+  const doc = $('#doc'), T = state.text;
   if (!T){
-    doc.innerHTML = '<div class="empty"><strong>No document open</strong>Open a .txt, .html or .md file to start annotating, or a .json file to continue an earlier session.</div>';
-    $('#arcs').innerHTML = ''; segEls = []; return;
+    doc.innerHTML = server.on
+      ? '<div class="empty"><strong>No document open</strong>Choose a document in the library, or drop PDF, HTML, Word, text or JSON files there to add new ones.</div>'
+      : '<div class="empty"><strong>No document open</strong>Open a .txt, .html or .md file to start annotating, a .json file to continue an earlier session, or a whole folder.</div>';
+    $('#arcs').innerHTML = ''; segEls = []; $('#pager').hidden = true; return;
   }
   const [from, to] = pageRange();
-  doc.innerHTML = docHTML(selectedId, from, to);
+  doc.innerHTML = docHTML(selectedId, from, to, true);
   renderPager();
   segEls = [...doc.querySelectorAll('.seg')].map(el => ({el, s:+el.dataset.s, e:+el.dataset.e}));
   requestAnimationFrame(drawArcs);
 }
-function docHTML(selectedId, from = 0, to = state.text.length){
-  const T = state.text;
-  const ents = from === 0 && to === T.length ? state.entities
-    : state.entities.filter(e => e.spans.some(([s,t]) => s < to && t > from));
-  const lane = lanes();
+/* HTML of the text between from and to: highlights, stacked underlines, labels, table and image
+   elements, and (in the app) the model's suggestions. Also used for the annotated HTML download. */
+function docHTML(selectedId, from = 0, to = state.text.length, inApp = false){
+  const T = state.text, doc = $('#doc');
+  const all = visibleEnts();
+  const ents = from === 0 && to === T.length ? all : all.filter(e => e.spans.some(([s,t]) => s < to && t > from));
+  const lane = lanes(ents);
+  const ghosts = inApp ? model.ghosts().filter(g => g.spans.some(([s,t]) => s < to && t > from)) : [];
+  const L = layoutEvents();
   const bset = new Set([from, to]);
   ents.forEach(e => e.spans.forEach(([s,t]) => { bset.add(s); bset.add(t); }));
+  ghosts.forEach(g => g.spans.forEach(([s,t]) => { bset.add(s); bset.add(t); }));
+  Object.keys(L.open).forEach(k => bset.add(+k)); Object.keys(L.close).forEach(k => bset.add(+k));
+  L.gaps.forEach(([a,z]) => { bset.add(a); bset.add(z); });
   const b = [...bset].filter(x => x >= from && x <= to).sort((x,y) => x-y);
   const endsAt = {};
   ents.forEach(e => { const last = Math.max(...e.spans.map(s=>s[1])); (endsAt[last] = endsAt[last] || []).push(e); });
+  const sel = getEnt(selectedId);
+  const fragStart = {};
+  if (sel && !hiddenTypes.has(sel.type) && sel.spans.length > 1) sortSpans(sel.spans).forEach(([s], i) => { fragStart[s] = i + 1; });
+  if (inApp) doc.classList.toggle('focus', !!sel);
 
   /* sweep line: which entities cover each segment between two boundaries */
   const starts = {}, ends = {};
@@ -1123,13 +1362,17 @@ function docHTML(selectedId, from = 0, to = state.text.length){
     const a = b[i], z = b[i+1];
     (ends[a] || []).forEach(e => { const n = active.get(e) - 1; n ? active.set(e, n) : active.delete(e); });
     (starts[a] || []).forEach(e => active.set(e, (active.get(e) || 0) + 1));
+    (L.close[a] || []).forEach(h => html += h);
+    (L.open[a] || []).forEach(h => html += h);
+    if (L.gaps.some(([g0,g1]) => g0 <= a && z <= g1)) continue;          // separators inside a table
     const cov = [...active.keys()].sort((x,y) => lane[x.id] - lane[y.id]);
+    const gcov = ghosts.filter(g => g.spans.some(([s,t]) => s <= a && z <= t));
     const txt = esc(T.slice(a,z));
-    if (!cov.length){
-      html += `<span class="seg" data-s="${a}" data-e="${z}">${txt}</span>`;
-    } else {
-      const sel = cov.find(e => e.id === selectedId);
-      const top = sel || cov[0];
+    let cls = 'seg', style = '', attrs = '', title = '';
+    if (/^\n$/.test(T.slice(a,z)) && (L.open[z] || L.close[a])) cls += ' nl';   // line break next to a table or image
+    if (cov.length){
+      const selE = cov.find(e => e.id === selectedId);
+      const top = selE || cov[0];
       const imgs = [], sizes = [], pos = [];
       cov.forEach(e => {
         const c = typeColor(e.type);
@@ -1138,15 +1381,25 @@ function docHTML(selectedId, from = 0, to = state.text.length){
         pos.push(`0 calc(100% - ${lane[e.id] * 5}px)`);
       });
       const maxL = Math.max(...cov.map(e => lane[e.id]));
-      const style = `background-color:${typeColor(top.type)}${sel ? '55' : '24'};background-image:${imgs.join(',')};` +
-        `background-size:${sizes.join(',')};background-position:${pos.join(',')};background-repeat:no-repeat;padding-bottom:${2 + maxL*5}px`;
-      const title = cov.map(e => `${e.id} ${e.type}: ${entText(e)}`).join('\n');
-      html += `<span class="seg ann" data-s="${a}" data-e="${z}" data-ents="${cov.map(e=>e.id).join(' ')}" style="${style}" title="${escAttr(title)}">${txt}</span>`;
+      style += `background-color:${typeColor(top.type)}${selE ? '55' : '24'};background-image:${imgs.join(',')};` +
+        `background-size:${sizes.join(',')};background-position:${pos.join(',')};background-repeat:no-repeat;padding-bottom:${2 + maxL*5}px;`;
+      cls += ' ann' + (selE ? ' cur' : '');
+      attrs += ` data-ents="${cov.map(e=>e.id).join(' ')}"`;
+      title = cov.map(e => `${e.id} ${e.type}: ${entText(e)}`).join('\n');
+      if (selE && fragStart[a]) attrs += ` data-fn="${fragStart[a]}"`, style += `--fc:${typeColor(selE.type)};`;
     }
+    if (gcov.length){
+      cls += ' ghost';
+      style += `--gc:${typeColor(gcov[0].type)};`;
+      attrs += ` data-ghosts="${gcov.map(g => g.key).join(' ')}"`;
+      title += (title ? '\n' : '') + gcov.map(g => `Model suggests ${g.type}: ${entText(g)}`).join('\n');
+    }
+    html += `<span class="${cls}" data-s="${a}" data-e="${z}"${attrs}${style ? ` style="${style}"` : ''}${title ? ` title="${escAttr(title)}"` : ''}>${txt}</span>`;
     (endsAt[z] || []).forEach(e => {
       html += `<span class="chip${e.id === selectedId ? ' on' : ''}" contenteditable="false" data-id="${e.id}" style="--c:${typeColor(e.type)}" title="${escAttr(e.id + ' ' + e.type + ': ' + entText(e))}">${esc(e.type)}<sub>${e.id}</sub></span>`;
     });
   }
+  (L.close[to] || []).forEach(h => html += h);
   return html;
 }
 
@@ -1166,7 +1419,7 @@ function drawArcs(){
   const W = wrap.getBoundingClientRect();
   svg.setAttribute('width', wrap.scrollWidth); svg.setAttribute('height', wrap.scrollHeight);
   let back = '', front = '';
-  for (const e of state.entities){
+  for (const e of visibleEnts()){
     if (e.spans.length < 2) continue;
     const c = typeColor(e.type), hot = e.id === selectedId || e.id === hoverId;
     const sp = sortSpans(e.spans);
@@ -1201,23 +1454,47 @@ function renderSelected(){
     <div class="label">Type</div>
     <div class="type-btns">${state.types.map(t => `<button class="tbtn${t.name === e.type ? ' on' : ''}" style="--c:${t.color}" data-type="${escAttr(t.name)}" aria-pressed="${t.name === e.type}">${esc(t.name)}</button>`).join('')}</div>
     <div class="label">Fragments (${spans.length})</div>
-    <div>${spans.map(([s,t],i) => `<div class="frag"><span class="ft">${esc(state.text.slice(s,t))}</span><span class="rng">${s}–${t}</span><button class="x" data-frag="${i}" title="Remove this fragment" aria-label="Remove fragment">✕</button></div>`).join('')}</div>
-    <p class="hint">To add another piece, drag across more text and choose <em>Add as another piece of ${e.id}</em>.</p>
+    <div>${spans.map(([s,t],i) => `<div class="frag">
+        <span class="nudge"><button data-nudge="${i},start,-1" title="Move the start one word to the left (extend)" aria-label="Extend fragment ${i+1} to the left">⟵</button><button data-nudge="${i},start,1" title="Move the start one word to the right (shrink)" aria-label="Shrink fragment ${i+1} from the left">⟶</button></span>
+        <span class="ft">${spans.length > 1 ? `<b class="fnum" style="--fc:${c}">${i+1}</b> ` : ''}${esc(state.text.slice(s,t))}</span>
+        <span class="nudge"><button data-nudge="${i},end,-1" title="Move the end one word to the left (shrink)" aria-label="Shrink fragment ${i+1} from the right">⟵</button><button data-nudge="${i},end,1" title="Move the end one word to the right (extend)" aria-label="Extend fragment ${i+1} to the right">⟶</button></span>
+        <button class="x" data-frag="${i}" title="Remove this fragment" aria-label="Remove fragment ${i+1}">✕</button></div>`).join('')}</div>
+    <p class="hint">Arrows move the edges of a fragment by one word. To add another piece, drag across more text and choose <em>Add as another piece of ${e.id}</em>. Press Delete to remove the entity.</p>
     <button class="danger" id="delEnt">Delete ${e.id}</button>
     <button class="btn" id="deselect" style="margin-left:.4rem">Done</button>`;
   p.querySelectorAll('.tbtn').forEach(b => b.onclick = () => changeType(e.id, b.dataset.type));
   p.querySelectorAll('[data-frag]').forEach(b => b.onclick = () => removeFragment(e.id, +b.dataset.frag));
+  p.querySelectorAll('[data-nudge]').forEach(b => b.onclick = () => { const [i, side, dir] = b.dataset.nudge.split(','); nudge(e.id, +i, side, +dir); });
   $('#delEnt').onclick = () => deleteEntity(e.id);
   $('#deselect').onclick = () => select(null);
 }
 
+let editingType = null;
 function renderTypes(){
   $('#types').innerHTML = state.types.map(t => {
-    const n = state.entities.filter(e => e.type === t.name).length;
-    return `<div class="type-row" style="--c:${t.color}"><span class="sw"></span><span>${esc(t.name)}</span><span class="count">${n}</span>` +
-      (n === 0 ? `<button class="x" data-rm="${escAttr(t.name)}" title="Remove type" aria-label="Remove type ${escAttr(t.name)}">✕</button>` : '') + `</div>`;
+    const n = state.entities.filter(e => e.type === t.name).length, hid = hiddenTypes.has(t.name);
+    return `<div class="type-row${hid ? ' off' : ''}" style="--c:${t.color}">
+      <button class="sw" data-vis="${escAttr(t.name)}" title="${hid ? 'Show' : 'Hide'} ${escAttr(t.name)} in the text" aria-label="${hid ? 'Show' : 'Hide'} ${escAttr(t.name)}" aria-pressed="${!hid}"></button>
+      <button class="tname" data-desc="${escAttr(t.name)}" title="Describe this type (the model reads the description)">${esc(t.name)}</button>
+      <span class="count">${n}</span>` +
+      (n === 0 ? `<button class="x" data-rm="${escAttr(t.name)}" title="Remove type" aria-label="Remove type ${escAttr(t.name)}">✕</button>` : '') + `</div>` +
+      (editingType === t.name ? `<div class="desc-row"><input type="text" id="descIn" value="${escAttr(t.description || '')}" placeholder="What is a ${escAttr(t.name)}? e.g. a side effect caused by a drug" maxlength="500" aria-label="Description of ${escAttr(t.name)}"></div>`
+        : (t.description ? `<div class="desc">${esc(t.description)}</div>` : ''));
   }).join('');
   $('#types').querySelectorAll('[data-rm]').forEach(b => b.onclick = () => removeType(b.dataset.rm));
+  $('#types').querySelectorAll('[data-vis]').forEach(b => b.onclick = () => {
+    const n = b.dataset.vis; hiddenTypes.has(n) ? hiddenTypes.delete(n) : hiddenTypes.add(n); render();
+  });
+  $('#types').querySelectorAll('[data-desc]').forEach(b => b.onclick = () => { editingType = editingType === b.dataset.desc ? null : b.dataset.desc; renderTypes(); const i = $('#descIn'); if (i) i.focus(); });
+  const di = $('#descIn');
+  if (di){
+    const save = () => { const t = state.types.find(t => t.name === editingType); if (!t) return;
+      const v = di.value.trim(); editingType = null;
+      if ((t.description || '') !== v){ commit(); if (v) t.description = v; else delete t.description; }
+      renderTypes(); };
+    di.addEventListener('keydown', ev => { if (ev.key === 'Enter') save(); if (ev.key === 'Escape'){ editingType = null; renderTypes(); } });
+    di.addEventListener('blur', save);
+  }
 }
 
 function renderEntities(){
@@ -1322,6 +1599,19 @@ function showPop(rect){
   $('#popCancel').onclick = () => { hidePop(); clearSel(); };
 }
 function hidePop(){ $('#pop').style.display = 'none'; pending = null; }
+function showGhostPop(keys, rect){
+  const items = model.ghosts().filter(g => keys.includes(g.key));
+  if (!items.length) return;
+  const pop = $('#pop');
+  pop.innerHTML = `<div class="label" style="margin-top:0">The model suggests</div>` + items.map(g =>
+    `<button class="addto" data-g="${g.key}" style="--c:${typeColor(g.type)};margin-bottom:.35rem">Add ${esc(g.type)}: ${esc(entText(g))}</button>`).join('') +
+    `<button class="cancel" id="popCancel">Cancel</button>`;
+  pop.style.display = 'block';
+  pop.style.left = Math.min(Math.max(8, rect.left), window.innerWidth - pop.offsetWidth - 8) + 'px';
+  pop.style.top = (rect.bottom + 10 + pop.offsetHeight > window.innerHeight ? Math.max(8, rect.top - pop.offsetHeight - 10) : rect.bottom + 10) + 'px';
+  pop.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { hidePop(); acceptGhost(b.dataset.g); });
+  $('#popCancel').onclick = hidePop;
+}
 function clearSel(){ const s = getSelection(); if (s) s.removeAllRanges(); }
 
 document.addEventListener('mousedown', ev => { if (!$('#pop').contains(ev.target)) hidePop(); });
@@ -1344,6 +1634,8 @@ $('#doc').addEventListener('click', ev => {
   if (!getSelection().isCollapsed || !state.text) return;
   const chip = ev.target.closest('.chip');
   if (chip) return select(chip.dataset.id);
+  const gseg = ev.target.closest('.seg.ghost');
+  if (gseg && !gseg.dataset.ents) return showGhostPop(gseg.dataset.ghosts.split(' '), gseg.getBoundingClientRect());
   const seg = ev.target.closest('.seg');
   if (seg && seg.dataset.ents){
     const ids = seg.dataset.ents.split(' '), i = ids.indexOf(selectedId);
@@ -1381,7 +1673,7 @@ $('#goldFile').addEventListener('change', async ev => {
 });
 $('#goldBtn').addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); $('#goldFile').click(); } });
 $('#addType').onclick = () => { addType($('#newType').value, $('#newColor').value); $('#newType').value = ''; $('#newColor').value = PALETTE[state.types.length % PALETTE.length]; };
-document.querySelector('label.btn').addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); $('#file').click(); } });
+$('#openLbl').addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); $('#file').click(); } });
 document.addEventListener('keydown', ev => {
   if (!$('#driveHelp').hidden){ if (ev.key === 'Escape') $('#driveHelp').hidden = true; return; }
   if (!$('#batch').hidden){ if (ev.key === 'Escape') $('#batchClose').click(); return; }
@@ -1389,6 +1681,7 @@ document.addEventListener('keydown', ev => {
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z' && !ev.shiftKey){ ev.preventDefault(); undo(); }
   else if ((ev.ctrlKey || ev.metaKey) && (ev.key.toLowerCase() === 'y' || (ev.key.toLowerCase() === 'z' && ev.shiftKey))){ ev.preventDefault(); redo(); }
   else if (ev.key === 'Escape'){ hidePop(); if (selectedId) select(null); }
+  else if ((ev.key === 'Delete' || ev.key === 'Backspace') && selectedId && !ev.target.isContentEditable){ ev.preventDefault(); deleteEntity(selectedId); }
 });
 new ResizeObserver(() => drawArcs()).observe($('#docwrap'));
 if (document.fonts) document.fonts.ready.then(drawArcs);
@@ -1396,7 +1689,348 @@ if (document.fonts) document.fonts.ready.then(drawArcs);
 let toastTimer;
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1800); }
 
-loadExample();
+/* ---------- server mode: documents and annotations stored in the database ----------
+   When the page is served by the DiscoNER backend (uvicorn backend.app:app), the library
+   lists the documents of the database, uploads go to the server (which extracts the text of
+   PDF, HTML and Word files), and every change is saved automatically. Opened as a plain file
+   or from GitHub Pages, the app works exactly as before, in the browser only. */
+const server = {on:false, docId:null, version:null, status:null, dirty:false, saving:null, timer:null,
+                collections:[], colId:null, offset:0, limit:50, total:0, armed:null};
+
+async function api(path, opts = {}){
+  const r = await fetch(path, opts);
+  let body = null;
+  try { body = await r.json(); } catch (_) {}
+  if (!r.ok){
+    const d = body && body.detail;
+    const msg = typeof d === 'string' ? d : (d && d.message) || (Array.isArray(d) ? d.map(x => x.msg).join('; ') : r.statusText);
+    const err = new Error(msg); err.status = r.status; err.body = body; throw err;
+  }
+  return body;
+}
+function setSave(text, warn){ const el = $('#saveState'); el.textContent = text; el.classList.toggle('warn', !!warn); }
+function markDirty(){
+  if (!server.on || !server.docId) return;
+  server.dirty = true; setSave('Unsaved changes');
+  clearTimeout(server.timer); server.timer = setTimeout(() => saveNow(), 700);
+}
+async function saveNow(extra = {}){
+  if (!server.docId) return;
+  if (server.saving) await server.saving.catch(() => {});
+  if (!server.dirty && !extra.status) return;
+  clearTimeout(server.timer);
+  const docId = server.docId;
+  const body = {version: server.version, entity_types: state.types, ...extra,
+    entities: state.entities.map(e => ({id:e.id, type:e.type, spans:spansToCp(state.text, normSpans(e.spans)), ...(e.note ? {note:e.note} : {})}))};
+  server.dirty = false; setSave('Saving…');
+  server.saving = api(`api/documents/${docId}`, {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})
+    .then(r => {
+      if (server.docId === docId){ server.version = r.version; server.status = r.status; setSave('Saved'); renderHeader(); }
+      refreshList(); refreshStats();
+    })
+    .catch(err => {
+      if (err.status === 409){ setSave('Changed elsewhere: reopen the document', true); toast('Someone else saved this document. Reopen it to see their version.'); }
+      else { server.dirty = true; setSave('Not saved, retrying…', true); server.timer = setTimeout(() => saveNow(), 4000); }
+    })
+    .finally(() => { server.saving = null; });
+  return server.saving;
+}
+async function flushSave(){
+  clearTimeout(server.timer);
+  if (server.dirty) await saveNow();
+  else if (server.saving) await server.saving.catch(() => {});
+}
+
+async function openDoc(id){
+  await flushSave();
+  let d;
+  try { d = await api(`api/documents/${id}`); } catch (err){ return toast('Could not open the document: ' + err.message); }
+  const types = (d.entity_types && d.entity_types.length) ? d.entity_types.map(t => ({...t})) : DEFAULT_TYPES.map(t => ({...t}));
+  d.entities.forEach(e => { if (!types.some(t => t.name === e.type)) types.push({name:e.type, color:PALETTE[types.length % PALETTE.length]}); });
+  server.docId = d.id; server.version = d.version; server.status = d.status; server.dirty = false;
+  loadDoc(d.text, d.entities.map(e => ({...e, spans: spansToU16(d.text, e.spans)})), types, d.name,
+          layoutConv(d.text, d.layout || [], spansToU16));
+  if (d.has_prediction) loadPrediction(d.id); else renderModel();
+  setSave('Saved');
+  history.replaceState(null, '', '#doc=' + d.id);
+  $('#docList').querySelectorAll('.doc-item').forEach(b => b.classList.toggle('on', +b.dataset.id === d.id));
+  $('#docwrap').scrollIntoView({block:'nearest'});
+}
+
+async function refreshCollections(selectId){
+  try { server.collections = await api('api/collections'); } catch (err){ return toast(err.message); }
+  const sel = $('#colSel');
+  if (!server.collections.length){
+    sel.innerHTML = '<option value="">My documents</option>'; server.colId = null;
+  } else {
+    if (selectId != null) server.colId = selectId;
+    if (!server.collections.some(c => c.id === server.colId)) server.colId = server.collections[0].id;
+    sel.innerHTML = server.collections.map(c => `<option value="${c.id}">${esc(c.name)} (${c.n_documents})</option>`).join('');
+    sel.value = server.colId;
+  }
+  fillExampleSelect();
+  refreshStats();
+}
+function colName(){ const c = server.collections.find(c => c.id === server.colId); return c ? c.name : 'My documents'; }
+
+async function refreshStats(){
+  if (server.colId == null){ $('#libStats').textContent = ''; return; }
+  try {
+    const s = await api(`api/stats?collection_id=${server.colId}`);
+    const n = x => x.toLocaleString('en-US');
+    $('#libStats').textContent = `· ${n(s.documents)} docs · ${n(s.entities)} entities (${n(s.discontinuous)} discontinuous)`;
+  } catch (_) {}
+}
+
+let listTimer;
+function refreshListSoon(){ clearTimeout(listTimer); listTimer = setTimeout(refreshList, 250); }
+async function refreshList(){
+  const ul = $('#docList');
+  if (server.colId == null){ ul.innerHTML = '<li class="hint" style="padding:.6rem 0">No documents yet. Drop some files above.</li>'; $('#pgInfo').textContent = ''; $('#prevPg').disabled = $('#nextPg').disabled = true; return; }
+  const p = new URLSearchParams({collection_id:server.colId, offset:server.offset, limit:server.limit});
+  if ($('#libQ').value.trim()) p.set('q', $('#libQ').value.trim());
+  if ($('#libStatus').value) p.set('status', $('#libStatus').value);
+  if ($('#libDisc').checked) p.set('discontinuous', 'true');
+  let r;
+  try { r = await api('api/documents?' + p); } catch (err){ return toast(err.message); }
+  server.total = r.total;
+  const label = {new:'new', in_progress:'in progress', done:'done'};
+  ul.innerHTML = r.items.length ? r.items.map(d => `<li>
+      <button class="doc-item${d.id === server.docId ? ' on' : ''}" data-id="${d.id}" title="${escAttr(d.name)}">
+        <span class="dot ${d.status}" title="${label[d.status]}"></span><span class="nm">${esc(d.name)}</span>
+        <span class="meta">${d.format.toUpperCase()} · ${d.n_entities} entities${d.n_discontinuous ? ` (${d.n_discontinuous} disc.)` : ''} · ${label[d.status]}</span></button>
+      <button class="x" data-del="${d.id}" title="Delete this document" aria-label="Delete ${escAttr(d.name)}">✕</button></li>`).join('')
+    : '<li class="hint" style="padding:.6rem 0">No documents match.</li>';
+  ul.querySelectorAll('.doc-item').forEach(b => b.onclick = () => openDoc(+b.dataset.id));
+  ul.querySelectorAll('[data-del]').forEach(b => b.onclick = () => deleteDoc(+b.dataset.del, b));
+  const a = r.total ? r.offset + 1 : 0, z = Math.min(r.offset + r.limit, r.total);
+  $('#pgInfo').textContent = `${a.toLocaleString('en-US')}–${z.toLocaleString('en-US')} of ${r.total.toLocaleString('en-US')}`;
+  $('#prevPg').disabled = r.offset === 0; $('#nextPg').disabled = z >= r.total;
+}
+
+async function deleteDoc(id, btn){
+  if (server.armed !== id){            // first click arms the button, second click deletes
+    server.armed = id; btn.textContent = 'Delete?'; btn.classList.add('arm');
+    setTimeout(() => { if (server.armed === id){ server.armed = null; btn.textContent = '✕'; btn.classList.remove('arm'); } }, 3000);
+    return;
+  }
+  server.armed = null;
+  try { await api(`api/documents/${id}`, {method:'DELETE'}); } catch (err){ return toast(err.message); }
+  if (server.docId === id){ server.docId = null; server.dirty = false; clearTimeout(server.timer); loadDoc('', [], [], ''); setSave(''); history.replaceState(null, '', location.pathname); }
+  toast('Document deleted'); refreshCollections(); refreshList();
+}
+
+async function pollJob(id, onProgress){
+  for (;;){
+    const j = await api(`api/jobs/${id}`);
+    if (onProgress) onProgress(j);
+    if (j.status === 'done' || j.status === 'failed') return j;
+    await new Promise(r => setTimeout(r, 600));
+  }
+}
+
+async function uploadFiles(files){
+  files = [...files]; if (!files.length) return;
+  const fd = new FormData();
+  files.forEach(f => fd.append('files', f, f.name));
+  fd.append('collection', colName());
+  const drop = $('#drop'), msg = $('#dropMsg'), label = msg.innerHTML;
+  drop.classList.add('busy'); msg.textContent = `Uploading ${files.length} file${files.length > 1 ? 's' : ''}…`;
+  let job;
+  try {
+    const {job_id} = await api('api/documents', {method:'POST', body:fd});
+    job = await pollJob(job_id, j => { if (j.total) msg.textContent = `${j.message || 'Processing'}… ${Math.min(j.done, j.total).toLocaleString('en-US')} / ${j.total.toLocaleString('en-US')}`; });
+  }
+  catch (err){ return toast('Upload failed: ' + err.message); }
+  finally { drop.classList.remove('busy'); msg.innerHTML = label; }
+  if (job.status === 'failed') return toast('Upload failed: ' + job.message);
+  const r = job.result;
+  let note = `Added ${r.created.length} document${r.created.length === 1 ? '' : 's'}`;
+  const nt = r.created.reduce((a, d) => a + (d.n_tables || 0), 0), ni = r.created.reduce((a, d) => a + (d.n_images || 0), 0);
+  if (nt || ni) note += ` (${nt} table${nt === 1 ? '' : 's'}, ${ni} image${ni === 1 ? '' : 's'})`;
+  if (r.errors.length) note += ` · ${r.errors.length} skipped: ` + r.errors.slice(0, 2).map(e => `${e.file} (${e.error})`).join('; ');
+  toast(note);
+  server.offset = 0;
+  await refreshCollections(r.collection_id); await refreshList();
+  if (r.created.length && (r.created.length === 1 || !server.docId)) openDoc(r.created[0].id);
+}
+
+/* ---------- language model: a second annotator that runs locally (Ollama) ---------- */
+async function refreshModelStatus(){
+  let st = null;
+  try { st = await api('api/model'); } catch (_) {}
+  model.status = st;
+  const sel = $('#modelSel'), opts = [];
+  if (st && st.trained.available) opts.push(`<option value="trained">Trained on CADEC${st.trained.test_f1 ? ` (test F1 ${(st.trained.test_f1.strict * 100).toFixed(0)}%)` : ''}</option>`);
+  if (st && st.llm.available) opts.push(`<option value="llm">Local LLM (${esc(st.llm.model)})</option>`);
+  sel.innerHTML = opts.join('') || '<option value="">No model available</option>';
+  if (st && st.default) sel.value = st.default;
+  model.available = opts.length > 0;
+  $('#modelInfo').textContent = model.available ? '' : '· not available';
+  $('#modelHint').textContent = model.available
+    ? 'A model annotates the document too: add its suggestions with one click, and check where you and the model disagree.'
+    : 'No model yet. ' + (st ? [st.trained.hint, st.llm.hint].filter(Boolean).join(' Or: ') : '');
+  $('#runModel').disabled = $('#runCol').disabled = !model.available;
+  modelChanged();
+}
+function modelChanged(){ $('#exRow').hidden = $('#modelSel').value !== 'llm'; }
+function fillExampleSelect(){
+  const sel = $('#exSel'), prev = sel.value;
+  sel.innerHTML = '<option value="same">From this collection</option>' +
+    server.collections.filter(c => c.id !== server.colId).map(c => `<option value="${c.id}">From ${esc(c.name)}</option>`).join('') +
+    '<option value="none">None (zero-shot)</option>';
+  if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+}
+function examplesFrom(){ const v = $('#exSel').value; return v === 'same' ? 'same' : v === 'none' ? null : +v; }
+function setModelProgress(frac){ const p = $('#modelProg'); p.hidden = frac == null; if (frac != null) p.firstElementChild.style.width = Math.round(frac * 100) + '%'; }
+
+async function loadPrediction(docId){
+  try {
+    const p = await api(`api/documents/${docId}/prediction`);
+    if (server.docId !== docId) return;
+    model.pred = p.entities.map(e => ({...e, spans: spansToU16(state.text, e.spans)}));
+    model.info = p.info;
+  } catch (_) { model.pred = null; }
+  render();
+}
+
+async function runModel(){
+  if (!server.docId) return toast('Open a document first');
+  await flushSave();                                     // the model reads the saved entity types
+  const docId = server.docId;
+  $('#runModel').disabled = true; setModelProgress(0.02);
+  try {
+    const {job_id} = await api(`api/documents/${docId}/predict`, {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({model: $('#modelSel').value, examples_from: examplesFrom(), k: 3})});
+    const j = await pollJob(job_id, j => setModelProgress(j.total ? Math.max(0.05, j.done / j.total) : 0.05));
+    if (j.status === 'failed') throw new Error(j.message);
+    model.show = true;
+    await loadPrediction(docId);
+    toast(`The model found ${j.result.n_entities} entit${j.result.n_entities === 1 ? 'y' : 'ies'}`);
+  } catch (err){ toast('Model: ' + err.message); }
+  finally { setModelProgress(null); $('#runModel').disabled = !model.available; }
+}
+
+async function runCollection(){
+  if (server.colId == null) return;
+  try {
+    const r = await api(`api/collections/${server.colId}/predict`, {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({model: $('#modelSel').value, examples_from: examplesFrom(), k: 3, only_missing: true})});
+    if (!r.documents) return toast('Every document of this collection already has a model annotation');
+    toast(`The model is annotating ${r.documents} documents in the background`);
+    $('#runCol').disabled = true;
+    const j = await pollJob(r.job_id, j => setModelProgress(j.total ? j.done / j.total : 0));
+    toast(j.status === 'done' ? `Model finished: ${j.result.documents} documents` : 'Model stopped: ' + j.message);
+    if (server.docId) loadPrediction(server.docId);
+  } catch (err){ toast('Model: ' + err.message); }
+  finally { setModelProgress(null); $('#runCol').disabled = !model.available; }
+}
+
+function acceptGhost(key){
+  const g = (model.pred || []).find(m => m.id === key); if (!g) return;
+  commit();
+  const id = 'T' + state.nextId++;
+  state.entities.push({id, type:g.type, spans:g.spans.map(s => [...s])});
+  if (!state.types.some(t => t.name === g.type)) state.types.push({name:g.type, color:PALETTE[state.types.length % PALETTE.length]});
+  render(); toast(`Added ${id} (${g.type}) from the model`);
+}
+function acceptAllGhosts(){
+  const gs = model.ghosts(); if (!gs.length) return;
+  commit();
+  gs.forEach(g => state.entities.push({id:'T' + state.nextId++, type:g.type, spans:g.spans.map(s => [...s])}));
+  render(); toast(`Added ${gs.length} entities from the model`);
+}
+
+function renderModel(){
+  const box = $('#cmp');
+  if (!box) return;
+  if (!server.on || !server.docId || !model.pred){ box.innerHTML = ''; return; }
+  const res = evaluate(state.entities, model.pred);          // you vs. the model
+  const pct = x => (x * 100).toFixed(0) + '%';
+  const onlyModel = model.ghosts(), mine = new Set(model.pred.map(strictKey));
+  const onlyYou = state.entities.filter(e => !mine.has(strictKey(e)));
+  const li = (e, act) => `<li style="--c:${typeColor(e.type)}"><span class="k">${esc(e.type)}</span><span class="t" data-go="${e.id}" title="${escAttr(entText(e))}">${esc(entText(e))}</span>${act}</li>`;
+  box.innerHTML = `
+    <table class="metrics"><tr><th>Agreement</th><th>F1</th><th>Matched</th></tr>
+      <tr><td>Type and fragments</td><td>${pct(res.strict.f)}</td><td>${res.strict.tp}</td></tr>
+      <tr><td>Fragments only</td><td>${pct(res.untyped.f)}</td><td>${res.untyped.tp}</td></tr>
+      <tr><td>Discontinuous</td><td>${res.disc.nPred || res.disc.nGold ? pct(res.disc.f) : 'n/a'}</td><td>${res.disc.tp}</td></tr></table>
+    <div class="label">Suggested by the model, not in yours (${onlyModel.length})
+      ${onlyModel.length ? '<button class="btn" id="addAll" style="float:right;padding:.1rem .45rem;font-size:.78rem">Add all</button>' : ''}</div>
+    <ul class="cmp-list">${onlyModel.map(g => li(g, `<button class="add" data-acc="${g.key}">Add</button>`)).join('') || '<li class="hint">None</li>'}</ul>
+    <div class="label">Only in yours (${onlyYou.length}): check these</div>
+    <ul class="cmp-list">${onlyYou.map(e => li(e, '')).join('') || '<li class="hint">None</li>'}</ul>
+    <label class="chk"><input type="checkbox" id="showGhosts" ${model.show ? 'checked' : ''}> Show suggestions in the text (dashed)</label>
+    <p class="hint">${model.info ? `Model: ${esc(model.info.model)}${model.info.kind === 'llm' ? `, ${model.info.examples} example${model.info.examples === 1 ? '' : 's'}` : ''}, ${model.info.seconds}s` : ''}</p>`;
+  box.querySelectorAll('[data-acc]').forEach(b => b.onclick = () => acceptGhost(b.dataset.acc));
+  box.querySelectorAll('[data-go]').forEach(b => b.onclick = () => {
+    const e = getEnt(b.dataset.go);
+    if (e){ select(e.id); scrollToEnt(e.id); }
+    else { const g = model.pred.find(m => m.id === b.dataset.go); const seg = g && segsIn(sortSpans(g.spans)[0])[0]; if (seg) seg.el.scrollIntoView({block:'center', behavior:'smooth'}); }
+  });
+  const aa = $('#addAll'); if (aa) aa.onclick = acceptAllGhosts;
+  $('#showGhosts').onchange = ev => { model.show = ev.target.checked; render(); };
+}
+
+async function refreshDrive(){
+  try {
+    const d = await api('api/drive');
+    $('#driveInfo').innerHTML = d.enabled
+      ? `Google Drive: on${d.last_error ? ' <span style="color:#c23b3b">(last sync failed)</span>' : ''} <button class="btn" id="driveBackup" title="Save a copy of the database to Google Drive">Back up</button>`
+      : `<span title="${escAttr(d.hint || '')}">Google Drive: off</span>`;
+    const b = $('#driveBackup');
+    if (b) b.onclick = async () => { try { const r = await api('api/drive/backup', {method:'POST'}); toast('Backed up to Drive: ' + r.file); } catch (err){ toast(err.message); } };
+  } catch (_) {}
+}
+
+function enableServer(){
+  server.on = true;
+  document.body.classList.add('server'); $('main').classList.add('server'); $('#library').hidden = false;
+  $('#colSel').onchange = () => { server.colId = +$('#colSel').value || null; server.offset = 0; refreshList(); refreshStats(); };
+  $('#newCol').onclick = () => { $('#newColRow').hidden = false; $('#newColName').focus(); };
+  $('#newColOk').onclick = async () => {
+    const name = $('#newColName').value.trim(); if (!name) return toast('Type a name for the collection');
+    try { const c = await api('api/collections', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({name})});
+          $('#newColRow').hidden = true; $('#newColName').value = ''; server.offset = 0; await refreshCollections(c.id); refreshList(); toast(`Collection ${name} created`); }
+    catch (err){ toast(err.message); }
+  };
+  $('#newColName').addEventListener('keydown', ev => { if (ev.key === 'Enter') $('#newColOk').click(); });
+  $('#upFile').addEventListener('change', ev => { const f = ev.target.files; uploadFiles(f); ev.target.value = ''; });
+  const drop = $('#drop');
+  drop.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); $('#upFile').click(); } });
+  ['dragenter','dragover'].forEach(t => drop.addEventListener(t, ev => { ev.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave','drop'].forEach(t => drop.addEventListener(t, ev => { ev.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', ev => uploadFiles(ev.dataTransfer.files));
+  let qTimer;
+  $('#libQ').addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(() => { server.offset = 0; refreshList(); }, 250); });
+  $('#libStatus').onchange = $('#libDisc').onchange = () => { server.offset = 0; refreshList(); };
+  $('#prevPg').onclick = () => { server.offset = Math.max(0, server.offset - server.limit); refreshList(); };
+  $('#nextPg').onclick = () => { server.offset += server.limit; refreshList(); };
+  $('#exportCol').onclick = () => {
+    if (server.colId == null) return toast('No documents to export yet');
+    const a = document.createElement('a'); a.href = `api/collections/${server.colId}/export?format=json`; a.click();
+  };
+  $('#runModel').onclick = runModel;
+  $('#modelSel').onchange = modelChanged;
+  $('#runCol').onclick = runCollection;
+  $('#doneBtn').onclick = async () => {
+    if (!server.docId) return;
+    const next = server.status === 'done' ? 'in_progress' : 'done';
+    await saveNow({status: next});
+    toast(next === 'done' ? 'Marked as done' : 'Reopened');
+  };
+  window.addEventListener('beforeunload', ev => { if (server.dirty || server.saving){ saveNow(); ev.preventDefault(); ev.returnValue = ''; } });
+}
+
+(async function init(){
+  let info = null;
+  try { const r = await fetch('api/health', {cache:'no-store'}); if (r.ok) info = await r.json(); } catch (_) {}
+  if (!info || !info.ok){ loadExample(); return; }        // plain file or static hosting: browser-only mode
+  enableServer();
+  await refreshCollections(); await refreshList(); refreshDrive(); refreshModelStatus();
+  const m = location.hash.match(/doc=(\d+)/);
+  if (m) openDoc(+m[1]); else render();
+})();
 </script>
 </body>
 </html>
