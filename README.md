@@ -1,81 +1,59 @@
-# Variational Quantum Classifier vs. Classical Baselines
+# DiscoNER
 
-**Com S 434/534 (Intro to Quantum Computing), Fall 2026 · Solo course project · Sai Ujwal Veerapalli**
+An interactive web tool for annotating **discontinuous named entities**, built for COM S 5790 (Natural Language Processing), Iowa State University, Fall 2026.
 
-A small parameterized quantum circuit (variational quantum classifier, VQC) is trained to classify
-simple binary datasets using PennyLane. Its accuracy and training behavior are compared with
-classical models of similar size.
+**Live app:** https://saiujwalveerapalli.github.io/DiscoNER/
 
-## Project files
+A discontinuous entity is one entity split into pieces by other words. In "pain in my legs and arms", the side effect *pain … arms* has two pieces. DiscoNER stores an entity as a type plus a list of character spans, links its pieces with an arc, and draws overlapping entities as stacked underlines.
 
-| File | What it does |
-|---|---|
-| `data.py` | Loads the three datasets and scales features to [0, π] (rotation angles) |
-| `models.py` | The VQC model and the classical baselines |
-| `run_experiments.py` | Runs all experiments and saves tables and figures to `results/` |
-| `vqc_iris.py` | The original simple demo (Iris only), still works |
-| `requirements.txt` | Python packages needed |
+## Features
 
-## How to run (Mac)
+**Display and annotation**
+- In-text display: arcs link the pieces of one entity; overlapping entities get one underline each
+- Mouse-only annotation: create, add a piece (*Add as another piece*), change type, remove a piece, delete
+- Multiple entity types (CADEC: ADR, Drug, Disease, Symptom, Finding) plus your own types and colors
+- Undo / redo
+- Any language: word snapping works for Latin, Cyrillic, Devanagari, Arabic (right to left), and Chinese, Japanese and Thai (no spaces)
 
-```bash
-source .venv/bin/activate
-pip install -r requirements.txt        # only needed once (adds pandas)
-python run_experiments.py --quick      # fast check, about 1 minute
-python run_experiments.py              # full run, about 10-20 minutes
+**Input and output**
+- Open `.txt`, `.html` (visible text only, tables as `cell | cell`, images as `[image: alt text]`, scripts never run), `.md`, `.json`, or a CADEC/BRAT `.txt` + `.ann` pair
+- Save as JSON, BRAT `.ann`, or an annotated HTML page that opens in any browser and can be reopened in DiscoNER
+- Open files from Google Drive (direct picker needs Google API keys in the `GDRIVE` settings; otherwise use Google Drive for desktop)
+
+**Large data**
+- Long documents are split into pages at paragraph breaks no entity crosses (tested on 5.8 million characters)
+- **Open folder** loads a whole folder (e.g. all of CADEC) into a document database in the browser, with a document list, search and autosave
+- Optional `server.py`: the same, with an SQLite database on your computer
+
+**Evaluation**
+- **Compare with gold**: precision, recall and F1 (strict, ignoring type, discontinuous only), missed and extra entities, time spent
+- **Batch evaluate**: score a whole folder of predictions (e.g. from an NER model) against a folder of gold files, with a CSV per document
+
+## Usage
+
+Open the live app in Chrome, click **Open file** (one document) or **Open folder** (many), annotate, and download.
+
+### Optional server with SQLite
+
+Needs only Python 3 (no packages):
+
+```
+python3 server.py --import "path/to/CADEC"    # load CADEC (text/ + original/) into disconer.db
+python3 server.py                             # start at http://localhost:8000
+python3 server.py --export-ann out_folder     # write every document as .txt + .ann
 ```
 
-## The quantum model
+Open http://localhost:8000; the app detects the server and saves to SQLite automatically. Stop with Control+C.
 
-- **Encoding:** each feature becomes an RX rotation angle on one of 4 qubits (angle embedding).
-  Datasets with 2 features repeat them: [x1, x2, x1, x2].
-- **Trainable circuit:** `StronglyEntanglingLayers`, i.e. 3 trainable rotations per qubit per layer,
-  followed by a ring of CNOT gates that entangles the qubits.
-- **Data re-uploading:** the input is encoded again before each layer, which makes the model more expressive.
-- **Output:** expectation value ⟨Z⟩ on qubit 0 plus a trainable bias. Positive means class 1, negative means class 0.
-- **Training:** mean squared error loss, Adam optimizer (step size 0.1), batch size 10, 30 epochs.
-  Gradients are computed by automatic differentiation of the simulated circuit.
-- **Size:** 2 layers × 4 qubits × 3 angles + 1 bias = **25 parameters**.
+## Scripts
 
-## Classical baselines
+- `corpus_test.py`: runs the app's own code on every CADEC post (load, render, export, re-import, compare). Needs Playwright: `pip install playwright && python3 -m playwright install chromium`, then `python3 corpus_test.py "path/to/CADEC"`
+- `baseline_model.py`: a simple dictionary NER model for CADEC, used to demonstrate batch evaluation. `python3 baseline_model.py "path/to/CADEC" out` writes `out/pred` and `out/gold`; load both folders in **Batch evaluate**
 
-- **MLP (matched size):** one hidden layer, with the number of hidden units chosen so the total
-  parameter count is about 25. This is the main fair comparison.
-- **Logistic regression:** a linear model with very few parameters.
-- **SVM (RBF kernel):** a strong classical reference. It is not size-matched, since its size grows with the data.
+## Data
 
-## Datasets
+CADEC (Karimi et al., 2015) is not included because of its licence. Load it from your own copy.
 
-| Dataset | Samples | Features | Why it is included |
-|---|---|---|---|
-| Iris (versicolor vs virginica) | 100 | 4 | Real data, almost linearly separable |
-| Moons | 200 | 2 | Curved boundary, noisy |
-| Circles | 200 | 2 | One class inside the other; no straight line can separate them |
+## Team
 
-All datasets use a 70/30 stratified train/test split. Scaling is fitted on the training set only.
-
-## Experiments
-
-1. **Main comparison:** all models on all datasets, over 5 random seeds (mean ± std).
-2. **Depth study:** VQC with 1–5 layers on Moons, with and without data re-uploading.
-3. **Shot noise:** a real quantum computer estimates ⟨Z⟩ from a finite number of measurements (shots).
-   We evaluate the trained VQC with 10 to 5000 shots, to see how much accuracy is lost.
-
-## Outputs (`results/`)
-
-| File | Content |
-|---|---|
-| `summary.md` | All result tables, ready to copy into the report |
-| `fig1_accuracy_comparison.png` | Bar chart of test accuracy, all models and datasets |
-| `fig2_training_curves.png` | VQC loss and accuracy per epoch (training behavior) |
-| `fig3_decision_boundaries.png` | Decision regions of VQC, MLP, and logistic regression on Moons and Circles |
-| `fig4_depth_study.png` | Accuracy vs number of layers |
-| `fig5_shot_noise.png` | Accuracy vs number of shots |
-| `exp*_*.csv` | Raw numbers for every run |
-
-## Limitations
-
-- All circuits run on a noiseless simulator. Shot noise is studied, but hardware noise (gate errors, decoherence) is not.
-- The datasets are small and low-dimensional, so they cannot show a quantum advantage. The goal is
-  to compare behavior at equal size, not to claim one.
-- Results depend on random initialization, which is why every experiment is repeated over several seeds.
+Sai Ujwal Veerapalli, Mattia Schina, Giuliano Pitari
