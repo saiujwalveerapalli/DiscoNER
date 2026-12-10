@@ -1,3 +1,5 @@
 samples/
 .DS_Store
 .venv/
+disconer.db*
+DiscoNER_demo.mp4
